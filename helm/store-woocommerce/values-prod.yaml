@@ -19,6 +19,8 @@ wordpress:
     enabled: true
 
 mysql:
+  image:
+    pullPolicy: Always
   resources:
     requests:
       memory: "512Mi"
@@ -33,6 +35,10 @@ ingress:
   annotations:
     nginx.ingress.kubernetes.io/proxy-body-size: "50m"
     cert-manager.io/cluster-issuer: "letsencrypt-prod"
+
+setup:
+  image:
+    pullPolicy: Always
 
 quota:
   cpu: "4"

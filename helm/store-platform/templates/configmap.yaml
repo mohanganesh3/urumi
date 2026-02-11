@@ -21,5 +21,13 @@ data:
   HELM_CHART_PATH: "/charts/store-woocommerce"
   # Logging level
   LOG_LEVEL: {{ .Values.api.config.logLevel | quote }}
-  # Node environment
-  NODE_ENV: {{ ternary "production" "development" (eq .Values.api.config.logLevel "warn") | quote }}
+  # Node environment (explicit, not derived from logLevel)
+  NODE_ENV: {{ .Values.api.config.nodeEnv | quote }}
+  # CORS origin for dashboard cross-origin requests
+  {{- if .Values.api.config.corsOrigin }}
+  CORS_ORIGIN: {{ .Values.api.config.corsOrigin | quote }}
+  {{- else }}
+  CORS_ORIGIN: {{ printf "%s://%s" (ternary "https" "http" .Values.ingress.tls.enabled) (include "platform.dashboardHost" .) | quote }}
+  {{- end }}
+  # Maximum provisioning retry attempts before permanent failure
+  MAX_PROVISION_RETRIES: {{ .Values.api.config.maxProvisionRetries | quote }}

@@ -85,11 +85,6 @@ spec:
               echo "=== WooCommerce Setup Job Started ==="
               echo "Store: ${STORE_NAME} (${STORE_URL})"
 
-              # Decode base64-encoded secrets
-              ADMIN_USER=$(echo "${WP_ADMIN_USER}" | base64 -d)
-              ADMIN_PASS=$(echo "${WP_ADMIN_PASSWORD}" | base64 -d)
-              ADMIN_EMAIL=$(echo "${WP_ADMIN_EMAIL}" | base64 -d)
-
               # Step 1: Wait for WordPress to be ready
               echo "--- Waiting for WordPress to respond ---"
               RETRIES=60
@@ -112,9 +107,9 @@ spec:
               wp core install \
                 --url="${STORE_URL}" \
                 --title="${STORE_NAME}" \
-                --admin_user="${ADMIN_USER}" \
-                --admin_password="${ADMIN_PASS}" \
-                --admin_email="${ADMIN_EMAIL}" \
+                --admin_user="${WP_ADMIN_USER}" \
+                --admin_password="${WP_ADMIN_PASSWORD}" \
+                --admin_email="${WP_ADMIN_EMAIL}" \
                 --path=/var/www/html \
                 --skip-email
 
@@ -131,7 +126,7 @@ spec:
                   --regular_price="29.99" \
                   --description="A comfortable cotton t-shirt" \
                   --short_description="Classic cotton tee" \
-                  --user="${ADMIN_USER}" \
+                  --user="${WP_ADMIN_USER}" \
                   --path=/var/www/html || true
 
                 wp wc product create \
@@ -140,7 +135,7 @@ spec:
                   --regular_price="89.99" \
                   --description="Lightweight running shoes for everyday use" \
                   --short_description="Lightweight runners" \
-                  --user="${ADMIN_USER}" \
+                  --user="${WP_ADMIN_USER}" \
                   --path=/var/www/html || true
 
                 wp wc product create \
@@ -149,7 +144,7 @@ spec:
                   --regular_price="49.99" \
                   --description="Bluetooth wireless headphones with noise cancellation" \
                   --short_description="Wireless BT headphones" \
-                  --user="${ADMIN_USER}" \
+                  --user="${WP_ADMIN_USER}" \
                   --path=/var/www/html || true
               fi
 
@@ -157,13 +152,13 @@ spec:
               echo "--- Enabling Cash on Delivery ---"
               wp wc payment_gateway update cod \
                 --enabled=true \
-                --user="${ADMIN_USER}" \
+                --user="${WP_ADMIN_USER}" \
                 --path=/var/www/html || true
 
               # Step 6: Generate WooCommerce REST API consumer keys
               echo "--- Generating WooCommerce API keys ---"
               wp wc customer_key create \
-                --user="${ADMIN_USER}" \
+                --user="${WP_ADMIN_USER}" \
                 --description="Platform API Key" \
                 --permissions=read_write \
                 --path=/var/www/html || true

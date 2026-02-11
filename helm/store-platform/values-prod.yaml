@@ -16,10 +16,12 @@ api:
       memory: "1Gi"
       cpu: "1000m"
   config:
+    nodeEnv: "production"
     maxStoresPerUser: 10
     logLevel: "warn"
 
 dashboard:
+  replicaCount: 2                    # Stateless nginx, safe to scale
   image:
     pullPolicy: Always
 

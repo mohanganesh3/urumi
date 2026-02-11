@@ -8,10 +8,28 @@ global:
 wordpress:
   image:
     pullPolicy: Never                 # Images pre-loaded into Kind via `kind load`
+  resources:
+    requests:
+      memory: "256Mi"
+      cpu: "250m"
+    limits:
+      memory: "256Mi"
+      cpu: "250m"
+  persistence:
+    size: "1Gi"
 
 mysql:
   image:
     pullPolicy: IfNotPresent          # Standard Docker Hub image, not custom
+  resources:
+    requests:
+      memory: "256Mi"
+      cpu: "250m"
+    limits:
+      memory: "256Mi"
+      cpu: "250m"
+  persistence:
+    size: "1Gi"
 
 setup:
   image:

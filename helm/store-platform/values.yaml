@@ -27,10 +27,13 @@ api:
       memory: "512Mi"
       cpu: "500m"
   config:
+    nodeEnv: "development"
     maxStoresPerUser: 3
+    maxProvisionRetries: 3
     provisioningTimeoutMinutes: 10
     reconciliationIntervalSeconds: 30
     logLevel: "info"
+    corsOrigin: ""                    # Empty = auto-derived from dashboard host
   probes:
     readiness:
       path: /api/health

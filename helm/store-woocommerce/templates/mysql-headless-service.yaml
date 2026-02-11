@@ -1,0 +1,21 @@
+# Headless service for MySQL StatefulSet identity.
+# Provides stable DNS names for pods (mysql-0.mysql-headless).
+# WordPress connects via the separate ClusterIP mysql-service, not this one.
+apiVersion: v1
+kind: Service
+metadata:
+  name: mysql-headless
+  labels:
+    {{- include "store.labels" . | nindent 4 }}
+    app.kubernetes.io/component: mysql
+spec:
+  type: ClusterIP
+  clusterIP: None
+  ports:
+    - port: 3306
+      targetPort: 3306
+      protocol: TCP
+      name: mysql
+  selector:
+    app: mysql
+    store-id: {{ .Values.storeId | quote }}

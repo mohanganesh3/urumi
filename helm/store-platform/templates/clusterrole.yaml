@@ -29,10 +29,10 @@ rules:
   - apiGroups: [""]
     resources: ["pods", "events"]
     verbs: ["get", "list", "watch"]
-  # Service monitoring (verify store Services are created)
+  # Service management (Helm creates per-store WordPress and MySQL services)
   - apiGroups: [""]
     resources: ["services"]
-    verbs: ["get", "list"]
+    verbs: ["create", "get", "list", "update", "delete"]
   # Ingress management (Helm creates per-store Ingress resources)
   - apiGroups: ["networking.k8s.io"]
     resources: ["ingresses"]
@@ -42,14 +42,18 @@ rules:
   - apiGroups: [""]
     resources: ["secrets", "configmaps"]
     verbs: ["create", "get", "list", "update", "delete"]
-  # Deployment management (Helm creates WordPress and MySQL deployments)
+  # Deployment and StatefulSet management (WordPress Deployment, MySQL StatefulSet)
   - apiGroups: ["apps"]
-    resources: ["deployments"]
+    resources: ["deployments", "statefulsets"]
     verbs: ["create", "get", "list", "update", "delete"]
   # Job management (Helm post-install hooks for WooCommerce setup)
   - apiGroups: ["batch"]
     resources: ["jobs"]
-    verbs: ["create", "get", "list", "delete"]
+    verbs: ["create", "get", "list", "watch", "delete"]
+  # HPA management (WordPress autoscaling in production)
+  - apiGroups: ["autoscaling"]
+    resources: ["horizontalpodautoscalers"]
+    verbs: ["create", "get", "list", "update", "delete"]
   # NetworkPolicy management (per-store network isolation)
   - apiGroups: ["networking.k8s.io"]
     resources: ["networkpolicies"]

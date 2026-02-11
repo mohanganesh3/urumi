@@ -1,7 +1,8 @@
-# MySQL Deployment — one replica (MySQL does not horizontally scale simply).
+# MySQL StatefulSet — single replica with persistent storage.
+# StatefulSet provides stable network identity and ordered lifecycle management.
 # For read-heavy workloads, MySQL InnoDB Cluster with read replicas would be the scaling path.
 apiVersion: apps/v1
-kind: Deployment
+kind: StatefulSet
 metadata:
   name: mysql
   labels:
@@ -9,9 +10,10 @@ metadata:
     app.kubernetes.io/component: mysql
 spec:
   replicas: 1
-  # Recreate strategy for MySQL: cannot have two instances writing to the same PVC
-  strategy:
-    type: Recreate
+  serviceName: "mysql-headless"
+  podManagementPolicy: Parallel
+  updateStrategy:
+    type: RollingUpdate
   selector:
     matchLabels:
       app: mysql
@@ -77,11 +79,23 @@ spec:
             initialDelaySeconds: {{ .Values.mysql.probes.liveness.initialDelaySeconds }}
             periodSeconds: {{ .Values.mysql.probes.liveness.periodSeconds }}
             timeoutSeconds: {{ .Values.mysql.probes.liveness.timeoutSeconds }}
+      {{- if not .Values.mysql.persistence.enabled }}
       volumes:
         - name: mysql-data
-          {{- if .Values.mysql.persistence.enabled }}
-          persistentVolumeClaim:
-            claimName: mysql-data
-          {{- else }}
           emptyDir: {}
-          {{- end }}
+      {{- end }}
+  {{- if .Values.mysql.persistence.enabled }}
+  volumeClaimTemplates:
+    - metadata:
+        name: mysql-data
+        labels:
+          {{- include "store.labels" . | nindent 10 }}
+          app.kubernetes.io/component: mysql
+      spec:
+        accessModes:
+          - ReadWriteOnce
+        storageClassName: {{ .Values.global.storageClass }}
+        resources:
+          requests:
+            storage: {{ .Values.mysql.persistence.size }}
+  {{- end }}
