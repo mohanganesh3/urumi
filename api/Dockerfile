@@ -9,18 +9,22 @@ FROM node:20-alpine AS builder
 
 WORKDIR /build
 
-# Copy tsconfig.base.json (api/tsconfig.json extends ../tsconfig.base.json)
+# Copy root workspace manifests + all workspace package.json files for npm ci.
+# npm workspaces requires all referenced workspace dirs to exist.
+COPY package.json package-lock.json ./
+COPY api/package.json ./api/
+COPY dashboard/package.json ./dashboard/
+
+# Install only api workspace dependencies using the root lock file
+RUN npm ci --workspace=api
+
+# Copy tsconfig files (api/tsconfig.json extends ../tsconfig.base.json)
 COPY tsconfig.base.json ./
-
-# Copy package files for layer caching
-COPY api/package.json api/package-lock.json* ./api/
-
-WORKDIR /build/api
-RUN npm ci
+COPY api/tsconfig.json ./api/
 
 # Copy source code and compile
-COPY api/tsconfig.json ./
-COPY api/src/ ./src/
+COPY api/src/ ./api/src/
+WORKDIR /build/api
 RUN npm run build
 
 # =============================================================================
@@ -29,7 +33,7 @@ RUN npm run build
 FROM node:20-alpine AS runtime
 
 # Install Helm and kubectl (arch-aware for arm64/amd64)
-RUN apk add --no-cache curl bash && \
+RUN apk add --no-cache curl bash openssl && \
     ARCH=$(uname -m | sed 's/x86_64/amd64/' | sed 's/aarch64/arm64/') && \
     curl -LO "https://dl.k8s.io/release/$(curl -L -s https://dl.k8s.io/release/stable.txt)/bin/linux/${ARCH}/kubectl" && \
     chmod +x kubectl && mv kubectl /usr/local/bin/ && \
@@ -38,12 +42,14 @@ RUN apk add --no-cache curl bash && \
 
 WORKDIR /app
 
-# Install production dependencies only
-COPY api/package.json api/package-lock.json* ./
-RUN npm ci --omit=dev && npm cache clean --force
+# Install production dependencies only (need both workspace manifests)
+COPY package.json package-lock.json ./
+COPY api/package.json ./api/
+COPY dashboard/package.json ./dashboard/
+RUN npm ci --workspace=api --omit=dev && npm cache clean --force
 
 # Copy compiled output from builder
-COPY --from=builder /build/api/dist ./dist
+COPY --from=builder /build/api/dist ./api/dist
 
 # Include the WooCommerce Helm chart for store provisioning.
 # The provisioning service shells out to `helm install` using this path.
@@ -60,4 +66,4 @@ EXPOSE 3001
 HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
   CMD wget --no-verbose --tries=1 --spider http://localhost:3001/api/health || exit 1
 
-CMD ["node", "dist/index.js"]
+CMD ["node", "api/dist/index.js"]

@@ -9,22 +9,24 @@ FROM node:20-alpine AS builder
 
 WORKDIR /build
 
-# Copy tsconfig.base.json (dashboard/tsconfig.json extends ../tsconfig.base.json)
+# Copy root workspace manifests + all workspace package.json files for npm ci.
+# npm workspaces requires all referenced workspace dirs to exist.
+COPY package.json package-lock.json ./
+COPY api/package.json ./api/
+COPY dashboard/package.json ./dashboard/
+
+# Install only dashboard workspace dependencies using the root lock file
+RUN npm ci --workspace=dashboard
+
+# Copy tsconfig and build config files
 COPY tsconfig.base.json ./
+COPY dashboard/tsconfig.json dashboard/tsconfig.node.json dashboard/vite.config.ts ./dashboard/
+COPY dashboard/tailwind.config.js dashboard/postcss.config.js ./dashboard/
+COPY dashboard/index.html ./dashboard/
 
-# Copy dependency manifests for layer caching
-COPY dashboard/package.json dashboard/package-lock.json* ./dashboard/
-
+# Copy source code and build
+COPY dashboard/src/ ./dashboard/src/
 WORKDIR /build/dashboard
-RUN npm ci
-
-# Copy all build configuration and source files
-COPY dashboard/tsconfig.json dashboard/tsconfig.node.json dashboard/vite.config.ts ./
-COPY dashboard/tailwind.config.js dashboard/postcss.config.js ./
-COPY dashboard/index.html ./
-COPY dashboard/src/ ./src/
-
-# Build the application (TypeScript check + Vite production build)
 RUN npm run build
 
 # =============================================================================

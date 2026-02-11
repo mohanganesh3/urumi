@@ -1,8 +1,8 @@
+{{- if .Values.wordpress.autoscaling.enabled }}
 # HorizontalPodAutoscaler for WordPress.
 # WordPress is stateless (session state in MySQL DB), so horizontal scaling is safe.
 # Enabled via wordpress.autoscaling.enabled in values-prod.yaml.
 # MySQL stays single-instance (primary-replica scaling is out of scope).
-{{- if .Values.wordpress.autoscaling.enabled }}
 apiVersion: autoscaling/v2
 kind: HorizontalPodAutoscaler
 metadata:

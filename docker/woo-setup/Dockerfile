@@ -12,7 +12,8 @@ FROM wordpress:cli-2.9-php8.2
 # Copy WordPress core + WooCommerce from the custom WordPress image
 COPY --from=wordpress-source /usr/src/wordpress /var/www/html
 
-# Install curl for health-check polling
+# Install curl for health-check polling (base image runs as non-root)
+USER root
 RUN apk add --no-cache curl
 
 # WP-CLI runs as www-data by default in this image

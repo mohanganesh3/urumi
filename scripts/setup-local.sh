@@ -95,6 +95,14 @@ install_ingress() {
         log_ok "NGINX Ingress Controller installed"
     fi
 
+    log_info "Waiting for Ingress Controller pods to exist..."
+    for i in $(seq 1 30); do
+        if kubectl get pods -n ingress-nginx -l app.kubernetes.io/component=controller 2>/dev/null | grep -q .; then
+            break
+        fi
+        sleep 2
+    done
+
     log_info "Waiting for Ingress Controller to be ready (up to 120s)..."
     kubectl wait --namespace ingress-nginx \
         --for=condition=ready pod \
