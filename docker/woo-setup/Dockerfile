@@ -3,19 +3,27 @@
 # can run `wp core install`, `wp plugin activate woocommerce`, and create products
 # by connecting directly to the shared MySQL database.
 #
-# The WordPress entrypoint in the main container handles wp-config.php creation,
-# but this image needs its own copy of WordPress files for WP-CLI to work.
-FROM store-wordpress:latest AS wordpress-source
-
+# IMPORTANT: We do NOT use "COPY --from=wordpress-image" to get WordPress files.
+# Docker Desktop on macOS has a storage driver issue where files in base image layers
+# appear as 0-byte stubs during multi-stage "COPY --from". Instead, we download
+# WordPress core and WooCommerce directly using WP-CLI, which produces real files.
+#
+# The wordpress:cli base image declares VOLUME /var/www/html, so we use /opt/wordpress
+# to avoid that path entirely. All WP-CLI commands in setup-job.yaml use --path=/opt/wordpress.
 FROM wordpress:cli-2.9-php8.2
 
-# Copy WordPress core + WooCommerce from the custom WordPress image
-COPY --from=wordpress-source /usr/src/wordpress /var/www/html
-
-# Install curl for health-check polling (base image runs as non-root)
 USER root
-RUN apk add --no-cache curl
+RUN apk add --no-cache curl unzip
 
-# WP-CLI runs as www-data by default in this image
+# Download WordPress core directly — produces real files, not 0-byte stubs
+RUN wp core download --version=6.4 --path=/opt/wordpress --allow-root
+
+# Download WooCommerce plugin (same version as the store-wordpress image)
+# Can't use `wp plugin install` during build (needs wp-config.php + MySQL),
+# so we download and extract the zip directly.
+RUN curl -fsSL -o /tmp/woocommerce.zip "https://downloads.wordpress.org/plugin/woocommerce.9.5.1.zip" \
+    && unzip -q /tmp/woocommerce.zip -d /opt/wordpress/wp-content/plugins/ \
+    && rm /tmp/woocommerce.zip
+
 USER www-data
-WORKDIR /var/www/html
+WORKDIR /opt/wordpress

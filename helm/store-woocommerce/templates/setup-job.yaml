@@ -113,15 +113,16 @@ spec:
               done
 
               # Step 2: Create wp-config.php for WP-CLI database access.
-              # The setup container has its own copy of WordPress files; it needs
-              # a wp-config.php to connect to the shared MySQL database.
+              # The setup container has its own copy of WordPress files at /opt/wordpress
+              # (NOT /var/www/html — that path is a Docker VOLUME in the base image and
+              # any files there become 0-byte stubs at runtime).
               echo "--- Creating wp-config.php for WP-CLI ---"
               wp config create \
                 --dbname="${MYSQL_DATABASE}" \
                 --dbuser="${MYSQL_USER}" \
                 --dbpass="${MYSQL_PASSWORD}" \
                 --dbhost="${MYSQL_HOST}" \
-                --path=/var/www/html \
+                --path=/opt/wordpress \
                 --force \
                 --allow-root
 
@@ -133,20 +134,20 @@ spec:
                 --admin_user="${WP_ADMIN_USER}" \
                 --admin_password="${WP_ADMIN_PASSWORD}" \
                 --admin_email="${WP_ADMIN_EMAIL}" \
-                --path=/var/www/html \
+                --path=/opt/wordpress \
                 --skip-email \
                 --allow-root
 
               # Step 4: Set permalink structure for clean URLs
               echo "--- Setting permalink structure ---"
               wp rewrite structure '/%postname%/' \
-                --path=/var/www/html \
+                --path=/opt/wordpress \
                 --allow-root
 
               # Step 5: Activate WooCommerce plugin
               echo "--- Activating WooCommerce ---"
               wp plugin activate woocommerce \
-                --path=/var/www/html \
+                --path=/opt/wordpress \
                 --allow-root
 
               # Step 6: Create sample products (if enabled)
@@ -159,7 +160,7 @@ spec:
                   --description="A comfortable cotton t-shirt" \
                   --short_description="Classic cotton tee" \
                   --user="${WP_ADMIN_USER}" \
-                  --path=/var/www/html \
+                  --path=/opt/wordpress \
                   --allow-root || true
 
                 wp wc product create \
@@ -169,7 +170,7 @@ spec:
                   --description="Lightweight running shoes for everyday use" \
                   --short_description="Lightweight runners" \
                   --user="${WP_ADMIN_USER}" \
-                  --path=/var/www/html \
+                  --path=/opt/wordpress \
                   --allow-root || true
 
                 wp wc product create \
@@ -179,7 +180,7 @@ spec:
                   --description="Bluetooth wireless headphones with noise cancellation" \
                   --short_description="Wireless BT headphones" \
                   --user="${WP_ADMIN_USER}" \
-                  --path=/var/www/html \
+                  --path=/opt/wordpress \
                   --allow-root || true
               fi
 
@@ -188,7 +189,7 @@ spec:
               wp wc payment_gateway update cod \
                 --enabled=true \
                 --user="${WP_ADMIN_USER}" \
-                --path=/var/www/html \
+                --path=/opt/wordpress \
                 --allow-root || true
 
               # Step 8: Generate WooCommerce REST API consumer keys
@@ -197,7 +198,7 @@ spec:
                 --user="${WP_ADMIN_USER}" \
                 --description="Platform API Key" \
                 --permissions=read_write \
-                --path=/var/www/html \
+                --path=/opt/wordpress \
                 --allow-root || true
 
               echo "=== WooCommerce Setup Job Complete ==="
