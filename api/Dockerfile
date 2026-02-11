@@ -1,60 +1,63 @@
 # =============================================================================
 # Stage 1: Builder — Install dependencies and compile TypeScript
 # =============================================================================
+# Build context must be the PROJECT ROOT (not api/), so tsconfig.base.json
+# extends chain and Helm chart files are accessible.
+#   docker build -t store-platform-api:latest -f api/Dockerfile .
+# =============================================================================
 FROM node:20-alpine AS builder
 
-WORKDIR /app
+WORKDIR /build
 
-# Copy package files first for better layer caching
-COPY package.json package-lock.json* ./
+# Copy tsconfig.base.json (api/tsconfig.json extends ../tsconfig.base.json)
+COPY tsconfig.base.json ./
 
-# Install all dependencies (including devDependencies for compilation)
+# Copy package files for layer caching
+COPY api/package.json api/package-lock.json* ./api/
+
+WORKDIR /build/api
 RUN npm ci
 
-# Copy source code and tsconfig
-COPY tsconfig.json ./
-COPY src/ ./src/
-
-# Compile TypeScript to JavaScript
+# Copy source code and compile
+COPY api/tsconfig.json ./
+COPY api/src/ ./src/
 RUN npm run build
 
 # =============================================================================
-# Stage 2: Runtime — Production image with only what's needed
+# Stage 2: Runtime — Production image with Helm, kubectl, and chart files
 # =============================================================================
 FROM node:20-alpine AS runtime
 
-# Install Helm and kubectl binaries
+# Install Helm and kubectl (arch-aware for arm64/amd64)
 RUN apk add --no-cache curl bash && \
-    # Install kubectl
-    curl -LO "https://dl.k8s.io/release/$(curl -L -s https://dl.k8s.io/release/stable.txt)/bin/linux/amd64/kubectl" && \
-    chmod +x kubectl && \
-    mv kubectl /usr/local/bin/kubectl && \
-    # Install Helm
+    ARCH=$(uname -m | sed 's/x86_64/amd64/' | sed 's/aarch64/arm64/') && \
+    curl -LO "https://dl.k8s.io/release/$(curl -L -s https://dl.k8s.io/release/stable.txt)/bin/linux/${ARCH}/kubectl" && \
+    chmod +x kubectl && mv kubectl /usr/local/bin/ && \
     curl -fsSL https://raw.githubusercontent.com/helm/helm/main/scripts/get-helm-3 | bash && \
-    # Clean up
     apk del curl bash
 
 WORKDIR /app
 
-# Copy package files and install production dependencies only
-COPY package.json package-lock.json* ./
+# Install production dependencies only
+COPY api/package.json api/package-lock.json* ./
 RUN npm ci --omit=dev && npm cache clean --force
 
-# Copy compiled output from builder stage
-COPY --from=builder /app/dist ./dist
+# Copy compiled output from builder
+COPY --from=builder /build/api/dist ./dist
+
+# Include the WooCommerce Helm chart for store provisioning.
+# The provisioning service shells out to `helm install` using this path.
+COPY helm/store-woocommerce /charts/store-woocommerce
 
 # Create data directory for SQLite with proper ownership
 RUN mkdir -p /app/data && chown -R node:node /app/data
 
-# Run as non-root user for security
+# Run as non-root user
 USER node
 
-# Expose API port
 EXPOSE 3001
 
-# Health check
 HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
   CMD wget --no-verbose --tries=1 --spider http://localhost:3001/api/health || exit 1
 
-# Start the application
 CMD ["node", "dist/index.js"]

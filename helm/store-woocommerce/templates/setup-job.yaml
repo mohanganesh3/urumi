@@ -2,11 +2,12 @@
 # Runs after all resources are created and waits for WordPress to be ready,
 # then automates the complete WooCommerce configuration:
 # 1. Wait for WordPress to respond
-# 2. Install WordPress core (wp core install)
-# 3. Activate WooCommerce plugin
-# 4. Create sample products (if enabled)
-# 5. Enable Cash on Delivery payment method
-# 6. Generate WooCommerce REST API consumer keys
+# 2. Create wp-config.php for WP-CLI database access
+# 3. Install WordPress core (wp core install)
+# 4. Activate WooCommerce plugin
+# 5. Create sample products (if enabled)
+# 6. Enable Cash on Delivery payment method
+# 7. Generate WooCommerce REST API consumer keys
 #
 # If this hook fails, the entire Helm release fails, giving clear feedback.
 # Retry via `helm upgrade` re-runs the hook.
@@ -35,6 +36,10 @@ spec:
         managed-by: provisioning-platform
     spec:
       restartPolicy: Never
+      # Setup job needs root to write wp-config.php into the container filesystem
+      securityContext:
+        runAsUser: 0
+        runAsGroup: 0
       containers:
         - name: setup
           image: "{{ .Values.setup.image.repository }}:{{ .Values.setup.image.tag }}"
@@ -62,6 +67,13 @@ spec:
                 secretKeyRef:
                   name: mysql-credentials
                   key: mysql-password
+            # Database connection details
+            - name: MYSQL_HOST
+              value: {{ include "store.mysqlHost" . | quote }}
+            - name: MYSQL_DATABASE
+              value: "wordpress"
+            - name: MYSQL_USER
+              value: "wordpress"
             # Store configuration
             - name: STORE_URL
               {{- if .Values.ingress.tls.enabled }}
@@ -73,8 +85,6 @@ spec:
               value: {{ .Values.storeName | quote }}
             - name: WORDPRESS_HOST
               value: "wordpress-service"
-            - name: MYSQL_HOST
-              value: {{ include "store.mysqlHost" . | quote }}
             - name: SAMPLE_PRODUCTS
               value: {{ .Values.setup.sampleProducts | quote }}
           command:
@@ -85,13 +95,13 @@ spec:
               echo "=== WooCommerce Setup Job Started ==="
               echo "Store: ${STORE_NAME} (${STORE_URL})"
 
-              # Step 1: Wait for WordPress to be ready
+              # Step 1: Wait for WordPress to be ready (HTTP check)
               echo "--- Waiting for WordPress to respond ---"
               RETRIES=60
               DELAY=5
               for i in $(seq 1 ${RETRIES}); do
-                if curl -sf -o /dev/null "http://${WORDPRESS_HOST}/wp-login.php"; then
-                  echo "WordPress is ready!"
+                if curl -sf -o /dev/null "http://${WORDPRESS_HOST}/wp-login.php" 2>/dev/null; then
+                  echo "WordPress is responding!"
                   break
                 fi
                 if [ "$i" -eq "${RETRIES}" ]; then
@@ -102,7 +112,20 @@ spec:
                 sleep ${DELAY}
               done
 
-              # Step 2: Install WordPress core
+              # Step 2: Create wp-config.php for WP-CLI database access.
+              # The setup container has its own copy of WordPress files; it needs
+              # a wp-config.php to connect to the shared MySQL database.
+              echo "--- Creating wp-config.php for WP-CLI ---"
+              wp config create \
+                --dbname="${MYSQL_DATABASE}" \
+                --dbuser="${MYSQL_USER}" \
+                --dbpass="${MYSQL_PASSWORD}" \
+                --dbhost="${MYSQL_HOST}" \
+                --path=/var/www/html \
+                --force \
+                --allow-root
+
+              # Step 3: Install WordPress core
               echo "--- Installing WordPress core ---"
               wp core install \
                 --url="${STORE_URL}" \
@@ -111,13 +134,22 @@ spec:
                 --admin_password="${WP_ADMIN_PASSWORD}" \
                 --admin_email="${WP_ADMIN_EMAIL}" \
                 --path=/var/www/html \
-                --skip-email
+                --skip-email \
+                --allow-root
 
-              # Step 3: Activate WooCommerce plugin
+              # Step 4: Set permalink structure for clean URLs
+              echo "--- Setting permalink structure ---"
+              wp rewrite structure '/%postname%/' \
+                --path=/var/www/html \
+                --allow-root
+
+              # Step 5: Activate WooCommerce plugin
               echo "--- Activating WooCommerce ---"
-              wp plugin activate woocommerce --path=/var/www/html
+              wp plugin activate woocommerce \
+                --path=/var/www/html \
+                --allow-root
 
-              # Step 4: Create sample products (if enabled)
+              # Step 6: Create sample products (if enabled)
               if [ "${SAMPLE_PRODUCTS}" = "true" ]; then
                 echo "--- Creating sample products ---"
                 wp wc product create \
@@ -127,7 +159,8 @@ spec:
                   --description="A comfortable cotton t-shirt" \
                   --short_description="Classic cotton tee" \
                   --user="${WP_ADMIN_USER}" \
-                  --path=/var/www/html || true
+                  --path=/var/www/html \
+                  --allow-root || true
 
                 wp wc product create \
                   --name="Running Shoes" \
@@ -136,7 +169,8 @@ spec:
                   --description="Lightweight running shoes for everyday use" \
                   --short_description="Lightweight runners" \
                   --user="${WP_ADMIN_USER}" \
-                  --path=/var/www/html || true
+                  --path=/var/www/html \
+                  --allow-root || true
 
                 wp wc product create \
                   --name="Wireless Headphones" \
@@ -145,23 +179,26 @@ spec:
                   --description="Bluetooth wireless headphones with noise cancellation" \
                   --short_description="Wireless BT headphones" \
                   --user="${WP_ADMIN_USER}" \
-                  --path=/var/www/html || true
+                  --path=/var/www/html \
+                  --allow-root || true
               fi
 
-              # Step 5: Enable Cash on Delivery payment method
+              # Step 7: Enable Cash on Delivery payment method
               echo "--- Enabling Cash on Delivery ---"
               wp wc payment_gateway update cod \
                 --enabled=true \
                 --user="${WP_ADMIN_USER}" \
-                --path=/var/www/html || true
+                --path=/var/www/html \
+                --allow-root || true
 
-              # Step 6: Generate WooCommerce REST API consumer keys
+              # Step 8: Generate WooCommerce REST API consumer keys
               echo "--- Generating WooCommerce API keys ---"
               wp wc customer_key create \
                 --user="${WP_ADMIN_USER}" \
                 --description="Platform API Key" \
                 --permissions=read_write \
-                --path=/var/www/html || true
+                --path=/var/www/html \
+                --allow-root || true
 
               echo "=== WooCommerce Setup Job Complete ==="
               echo "Store URL: ${STORE_URL}"

@@ -1,15 +1,44 @@
+# Dependencies (npm ci installs fresh inside the container)
 node_modules/
+
+# Build outputs (rebuilt inside the container)
 dist/
 build/
+
+# Git
 .git/
 .gitignore
-*.md
+
+# IDE
+.vscode/
+.idea/
+
+# Documentation
 docs/
-helm/
-scripts/
+*.md
+
+# Environment and database files
 .env*
 *.sqlite
 *.sqlite3
+*.db
+data/
+
+# Coverage/test
 coverage/
-.vscode/
-.idea/
+tmp/
+.tmp/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Scripts (not needed in images)
+scripts/
+
+# Docker build files themselves
+docker-compose.override.yml
+
+# Helm charts NOT excluded — the API image needs helm/store-woocommerce
+# Medusa stub chart not needed
+helm/store-medusa/

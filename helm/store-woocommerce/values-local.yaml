@@ -17,6 +17,11 @@ wordpress:
       cpu: "250m"
   persistence:
     size: "1Gi"
+  # Official WordPress image entrypoint needs root for file permission setup
+  securityContext:
+    runAsUser: 0
+    runAsGroup: 0
+    fsGroup: 33
 
 mysql:
   image:
@@ -30,6 +35,11 @@ mysql:
       cpu: "250m"
   persistence:
     size: "1Gi"
+  # Official MySQL image entrypoint needs root for data directory setup
+  securityContext:
+    runAsUser: 0
+    runAsGroup: 0
+    fsGroup: 999
 
 setup:
   image:
@@ -41,5 +51,5 @@ ingress:
 
 # Lower resource quotas for local development
 quota:
-  cpu: "1"
-  memory: "1Gi"
+  cpu: "2"
+  memory: "2Gi"

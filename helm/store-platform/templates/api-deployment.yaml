@@ -44,9 +44,6 @@ spec:
             # SQLite database storage
             - name: platform-data
               mountPath: /app/data
-            # Store Helm charts mounted for helm CLI execution
-            - name: helm-charts
-              mountPath: /charts
           resources:
             {{- toYaml .Values.api.resources | nindent 12 }}
           # Readiness probe: Pod is ready to receive traffic
@@ -72,7 +69,3 @@ spec:
           {{- else }}
           emptyDir: {}
           {{- end }}
-        # EmptyDir for Helm charts — in production, charts are baked into the image
-        # or mounted from a ConfigMap. EmptyDir is the default placeholder.
-        - name: helm-charts
-          emptyDir: {}

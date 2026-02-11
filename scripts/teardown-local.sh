@@ -4,10 +4,22 @@
 #
 # This removes the Kind cluster and all resources within it.
 # Docker images remain on the host (they're cheap to keep).
+#
+# Usage:
+#   ./scripts/teardown-local.sh          # Interactive (with confirmation)
+#   ./scripts/teardown-local.sh --yes    # Non-interactive (skip confirmations)
 # ==============================================================================
 set -euo pipefail
 
 CLUSTER_NAME="store-platform"
+AUTO_YES=false
+
+# Parse flags
+for arg in "$@"; do
+    case "$arg" in
+        --yes|-y) AUTO_YES=true ;;
+    esac
+done
 
 RED='\033[0;31m'
 GREEN='\033[0;32m'
@@ -18,6 +30,15 @@ NC='\033[0m'
 log_info()  { echo -e "${BLUE}[INFO]${NC}  $*"; }
 log_ok()    { echo -e "${GREEN}[OK]${NC}    $*"; }
 log_warn()  { echo -e "${YELLOW}[WARN]${NC}  $*"; }
+
+confirm() {
+    if [ "$AUTO_YES" = true ]; then
+        return 0
+    fi
+    local prompt="$1"
+    read -rp "$prompt [y/N] " response
+    [[ "$response" == [yY] ]]
+}
 
 echo ""
 echo "================================================"
@@ -32,8 +53,7 @@ if ! kind get clusters 2>/dev/null | grep -q "^${CLUSTER_NAME}$"; then
 fi
 
 # Confirm before deleting
-read -rp "Delete Kind cluster '${CLUSTER_NAME}' and ALL its resources? [y/N] " confirm
-if [[ "$confirm" != [yY] ]]; then
+if ! confirm "Delete Kind cluster '${CLUSTER_NAME}' and ALL its resources?"; then
     log_info "Aborted."
     exit 0
 fi
@@ -47,22 +67,12 @@ kubectl config delete-context "kind-${CLUSTER_NAME}" &>/dev/null || true
 kubectl config delete-cluster "kind-${CLUSTER_NAME}" &>/dev/null || true
 
 # Optionally clean up Docker images
-read -rp "Also remove locally built Docker images? [y/N] " clean_images
-if [[ "$clean_images" == [yY] ]]; then
+if confirm "Also remove locally built Docker images?"; then
     log_info "Removing local images..."
     docker rmi store-platform-api:latest 2>/dev/null && log_ok "  Removed store-platform-api" || true
     docker rmi store-platform-dashboard:latest 2>/dev/null && log_ok "  Removed store-platform-dashboard" || true
     docker rmi store-wordpress:latest 2>/dev/null && log_ok "  Removed store-wordpress" || true
     docker rmi store-woo-setup:latest 2>/dev/null && log_ok "  Removed store-woo-setup" || true
-fi
-
-# Clean up SQLite database from local dev
-if [ -f "./api/data/platform.sqlite" ]; then
-    read -rp "Also remove local SQLite database? [y/N] " clean_db
-    if [[ "$clean_db" == [yY] ]]; then
-        rm -f ./api/data/platform.sqlite
-        log_ok "Local database removed"
-    fi
 fi
 
 echo ""

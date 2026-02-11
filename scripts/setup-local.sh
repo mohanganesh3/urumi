@@ -4,7 +4,8 @@
 #
 # This script is idempotent: safe to run multiple times.
 # It creates a Kind cluster, installs NGINX Ingress Controller,
-# builds Docker images, and loads them into the cluster.
+# builds Docker images, loads them into the cluster, and deploys
+# the platform via Helm.
 # ==============================================================================
 set -euo pipefail
 
@@ -105,45 +106,38 @@ install_ingress() {
 
 # ─────────────────────────────────────────────────────────────
 # Step 3: Build Docker images
+# API and Dashboard Dockerfiles expect the project root as
+# build context (they COPY tsconfig.base.json, helm charts, etc).
+# WordPress images use their own directory as context.
 # ─────────────────────────────────────────────────────────────
 build_images() {
     log_info "Building Docker images..."
 
-    # Platform API
-    if [ -f "$PROJECT_ROOT/api/Dockerfile" ]; then
-        log_info "  Building store-platform-api..."
-        docker build -t store-platform-api:latest "$PROJECT_ROOT/api"
-        log_ok "  store-platform-api built"
-    else
-        log_warn "  api/Dockerfile not found — skipping API image build"
-    fi
+    # Platform API (built from project root for tsconfig + helm chart access)
+    log_info "  Building store-platform-api..."
+    docker build -t store-platform-api:latest \
+        -f "$PROJECT_ROOT/api/Dockerfile" \
+        "$PROJECT_ROOT"
+    log_ok "  store-platform-api built"
 
-    # Dashboard
-    if [ -f "$PROJECT_ROOT/dashboard/Dockerfile" ]; then
-        log_info "  Building store-platform-dashboard..."
-        docker build -t store-platform-dashboard:latest "$PROJECT_ROOT/dashboard"
-        log_ok "  store-platform-dashboard built"
-    else
-        log_warn "  dashboard/Dockerfile not found — skipping Dashboard image build"
-    fi
+    # Dashboard (built from project root for tsconfig access)
+    log_info "  Building store-platform-dashboard..."
+    docker build -t store-platform-dashboard:latest \
+        -f "$PROJECT_ROOT/dashboard/Dockerfile" \
+        "$PROJECT_ROOT"
+    log_ok "  store-platform-dashboard built"
 
     # Custom WordPress + WooCommerce image
-    if [ -f "$PROJECT_ROOT/docker/wordpress-woocommerce/Dockerfile" ]; then
-        log_info "  Building store-wordpress..."
-        docker build -t store-wordpress:latest "$PROJECT_ROOT/docker/wordpress-woocommerce"
-        log_ok "  store-wordpress built"
-    else
-        log_warn "  docker/wordpress-woocommerce/Dockerfile not found — skipping"
-    fi
+    log_info "  Building store-wordpress..."
+    docker build -t store-wordpress:latest \
+        "$PROJECT_ROOT/docker/wordpress-woocommerce"
+    log_ok "  store-wordpress built"
 
-    # WooCommerce setup job image
-    if [ -f "$PROJECT_ROOT/docker/woo-setup/Dockerfile" ]; then
-        log_info "  Building store-woo-setup..."
-        docker build -t store-woo-setup:latest "$PROJECT_ROOT/docker/woo-setup"
-        log_ok "  store-woo-setup built"
-    else
-        log_warn "  docker/woo-setup/Dockerfile not found — skipping"
-    fi
+    # WooCommerce setup job image (depends on store-wordpress:latest)
+    log_info "  Building store-woo-setup..."
+    docker build -t store-woo-setup:latest \
+        "$PROJECT_ROOT/docker/woo-setup"
+    log_ok "  store-woo-setup built"
 }
 
 # ─────────────────────────────────────────────────────────────
@@ -170,14 +164,14 @@ load_images() {
 }
 
 # ─────────────────────────────────────────────────────────────
-# Step 5: Deploy platform via Helm (optional, if chart exists)
+# Step 5: Deploy platform via Helm
 # ─────────────────────────────────────────────────────────────
 deploy_platform() {
     local chart_dir="$PROJECT_ROOT/helm/store-platform"
 
     if [ ! -f "$chart_dir/Chart.yaml" ]; then
-        log_warn "Platform Helm chart not found at $chart_dir — skipping deployment"
-        return
+        log_error "Platform Helm chart not found at $chart_dir"
+        exit 1
     fi
 
     log_info "Deploying platform via Helm..."
@@ -191,6 +185,25 @@ deploy_platform() {
         --wait
 
     log_ok "Platform deployed"
+}
+
+# ─────────────────────────────────────────────────────────────
+# Step 6: Wait for platform pods to be ready
+# ─────────────────────────────────────────────────────────────
+wait_for_platform() {
+    log_info "Waiting for platform pods to be ready (up to 120s)..."
+
+    kubectl wait --namespace provisioning-platform \
+        --for=condition=ready pod \
+        --selector=app.kubernetes.io/component=api \
+        --timeout=120s
+
+    kubectl wait --namespace provisioning-platform \
+        --for=condition=ready pod \
+        --selector=app.kubernetes.io/component=dashboard \
+        --timeout=120s
+
+    log_ok "Platform pods are ready"
 }
 
 # ─────────────────────────────────────────────────────────────
@@ -208,21 +221,33 @@ main() {
     install_ingress
     build_images
     load_images
-    # deploy_platform  # Uncomment when Helm chart is ready
+    deploy_platform
+    wait_for_platform
 
     echo ""
     echo "================================================"
     log_ok "Local environment is ready!"
     echo "================================================"
     echo ""
-    echo "  Cluster:    kind-${CLUSTER_NAME}"
-    echo "  Ingress:    http://platform.127.0.0.1.nip.io"
-    echo "  API:        http://api.127.0.0.1.nip.io"
+    echo "  Cluster:     kind-${CLUSTER_NAME}"
     echo ""
-    echo "  Next steps:"
-    echo "    npm run dev          # Start API + Dashboard locally"
-    echo "    npm run dev:api      # Start API only"
-    echo "    npm run dev:dashboard  # Start Dashboard only"
+    echo "  Dashboard:   http://platform.127.0.0.1.nip.io"
+    echo "  API:         http://api.127.0.0.1.nip.io/api/health"
+    echo ""
+    echo "  DNS:         Using nip.io (no /etc/hosts needed)"
+    echo "               All *.127.0.0.1.nip.io resolves to 127.0.0.1"
+    echo ""
+    echo "  Usage:"
+    echo "    1. Open http://platform.127.0.0.1.nip.io in your browser"
+    echo "    2. Click 'Create Store' to provision a WooCommerce store"
+    echo "    3. Wait for status to change from Provisioning -> Ready"
+    echo "    4. Click the store URL to visit the storefront"
+    echo ""
+    echo "  Useful commands:"
+    echo "    kubectl get pods -n provisioning-platform    # Platform pods"
+    echo "    kubectl get ns                               # All namespaces"
+    echo "    helm list -A                                 # All Helm releases"
+    echo "    ./scripts/teardown-local.sh                  # Destroy everything"
     echo ""
 }
 

@@ -83,7 +83,7 @@ export const config: AppConfig = Object.freeze({
   NODE_ENV: env('NODE_ENV', 'development') as AppConfig['NODE_ENV'],
   LOG_LEVEL: env('LOG_LEVEL', 'info'),
   DB_PATH: env('DB_PATH', './data/platform.sqlite'),
-  HELM_CHART_PATH: env('HELM_CHART_PATH', '../charts/woocommerce-store'),
+  HELM_CHART_PATH: env('HELM_CHART_PATH', '/charts/store-woocommerce'),
   KUBE_CONTEXT: env('KUBE_CONTEXT', ''),
   CLUSTER_DOMAIN: env('CLUSTER_DOMAIN', '127.0.0.1.nip.io'),
   MAX_STORES_PER_USER: envInt('MAX_STORES_PER_USER', 3),
