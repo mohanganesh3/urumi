@@ -1,0 +1,87 @@
+# MySQL Deployment — one replica (MySQL does not horizontally scale simply).
+# For read-heavy workloads, MySQL InnoDB Cluster with read replicas would be the scaling path.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: mysql
+  labels:
+    {{- include "store.labels" . | nindent 4 }}
+    app.kubernetes.io/component: mysql
+spec:
+  replicas: 1
+  # Recreate strategy for MySQL: cannot have two instances writing to the same PVC
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: mysql
+      store-id: {{ .Values.storeId | quote }}
+  template:
+    metadata:
+      labels:
+        app: mysql
+        store-id: {{ .Values.storeId | quote }}
+        managed-by: provisioning-platform
+    spec:
+      securityContext:
+        runAsUser: {{ .Values.mysql.securityContext.runAsUser }}
+        runAsGroup: {{ .Values.mysql.securityContext.runAsGroup }}
+        fsGroup: {{ .Values.mysql.securityContext.fsGroup }}
+      containers:
+        - name: mysql
+          image: "{{ .Values.mysql.image.repository }}:{{ .Values.mysql.image.tag }}"
+          imagePullPolicy: {{ .Values.mysql.image.pullPolicy }}
+          ports:
+            - name: mysql
+              containerPort: 3306
+              protocol: TCP
+          env:
+            - name: MYSQL_ROOT_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: mysql-credentials
+                  key: mysql-root-password
+            - name: MYSQL_DATABASE
+              value: "wordpress"
+            - name: MYSQL_USER
+              value: "wordpress"
+            - name: MYSQL_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: mysql-credentials
+                  key: mysql-password
+          volumeMounts:
+            - name: mysql-data
+              mountPath: /var/lib/mysql
+          resources:
+            {{- toYaml .Values.mysql.resources | nindent 12 }}
+          # Readiness probe: MySQL is accepting connections
+          readinessProbe:
+            exec:
+              command:
+                - mysqladmin
+                - ping
+                - "-h"
+                - localhost
+            initialDelaySeconds: {{ .Values.mysql.probes.readiness.initialDelaySeconds }}
+            periodSeconds: {{ .Values.mysql.probes.readiness.periodSeconds }}
+            timeoutSeconds: {{ .Values.mysql.probes.readiness.timeoutSeconds }}
+          # Liveness probe: MySQL process is alive
+          livenessProbe:
+            exec:
+              command:
+                - mysqladmin
+                - ping
+                - "-h"
+                - localhost
+            initialDelaySeconds: {{ .Values.mysql.probes.liveness.initialDelaySeconds }}
+            periodSeconds: {{ .Values.mysql.probes.liveness.periodSeconds }}
+            timeoutSeconds: {{ .Values.mysql.probes.liveness.timeoutSeconds }}
+      volumes:
+        - name: mysql-data
+          {{- if .Values.mysql.persistence.enabled }}
+          persistentVolumeClaim:
+            claimName: mysql-data
+          {{- else }}
+          emptyDir: {}
+          {{- end }}

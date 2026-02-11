@@ -1,0 +1,39 @@
+# ============================================================
+# Production (k3s VPS) overrides
+# ============================================================
+global:
+  domain: "stores.yourdomain.com"
+  storageClass: "local-path"
+
+wordpress:
+  image:
+    pullPolicy: Always
+  resources:
+    requests:
+      memory: "512Mi"
+      cpu: "500m"
+    limits:
+      memory: "1Gi"
+      cpu: "1000m"
+  autoscaling:
+    enabled: true
+
+mysql:
+  resources:
+    requests:
+      memory: "512Mi"
+      cpu: "250m"
+    limits:
+      memory: "1Gi"
+      cpu: "1000m"
+
+ingress:
+  tls:
+    enabled: true
+  annotations:
+    nginx.ingress.kubernetes.io/proxy-body-size: "50m"
+    cert-manager.io/cluster-issuer: "letsencrypt-prod"
+
+quota:
+  cpu: "4"
+  memory: "4Gi"

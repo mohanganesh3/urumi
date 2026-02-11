@@ -1,0 +1,20 @@
+# PVC for the platform SQLite database.
+# SQLite requires a persistent volume so the database survives pod restarts and rescheduling.
+# Without this, all store registry data, audit logs, and events would be lost on any pod restart.
+{{- if .Values.persistence.enabled }}
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: platform-data
+  namespace: provisioning-platform
+  labels:
+    {{- include "platform.labels" . | nindent 4 }}
+    app.kubernetes.io/component: api
+spec:
+  accessModes:
+    - {{ .Values.persistence.accessMode }}
+  storageClassName: {{ .Values.global.storageClass }}
+  resources:
+    requests:
+      storage: {{ .Values.persistence.size }}
+{{- end }}

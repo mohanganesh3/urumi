@@ -1,0 +1,15 @@
+node_modules/
+dist/
+build/
+.git/
+.gitignore
+*.md
+docs/
+helm/
+scripts/
+.env*
+*.sqlite
+*.sqlite3
+coverage/
+.vscode/
+.idea/

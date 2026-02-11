@@ -1,0 +1,78 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: platform-api
+  namespace: provisioning-platform
+  labels:
+    {{- include "platform.labels" . | nindent 4 }}
+    app.kubernetes.io/component: api
+spec:
+  replicas: {{ .Values.api.replicaCount }}
+  selector:
+    matchLabels:
+      {{- include "platform.selectorLabels" . | nindent 6 }}
+      app.kubernetes.io/component: api
+  template:
+    metadata:
+      labels:
+        {{- include "platform.selectorLabels" . | nindent 8 }}
+        app.kubernetes.io/component: api
+    spec:
+      serviceAccountName: {{ include "platform.serviceAccountName" . }}
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+      containers:
+        - name: api
+          image: "{{ .Values.api.image.repository }}:{{ .Values.api.image.tag }}"
+          imagePullPolicy: {{ .Values.api.image.pullPolicy }}
+          ports:
+            - name: http
+              containerPort: 3001
+              protocol: TCP
+          # Inject all ConfigMap keys as environment variables
+          envFrom:
+            - configMapRef:
+                name: platform-config
+          env:
+            # SQLite database path — points to the PVC mount
+            - name: DB_PATH
+              value: "/app/data/platform.db"
+          volumeMounts:
+            # SQLite database storage
+            - name: platform-data
+              mountPath: /app/data
+            # Store Helm charts mounted for helm CLI execution
+            - name: helm-charts
+              mountPath: /charts
+          resources:
+            {{- toYaml .Values.api.resources | nindent 12 }}
+          # Readiness probe: Pod is ready to receive traffic
+          readinessProbe:
+            httpGet:
+              path: {{ .Values.api.probes.readiness.path }}
+              port: 3001
+            initialDelaySeconds: {{ .Values.api.probes.readiness.initialDelaySeconds }}
+            periodSeconds: {{ .Values.api.probes.readiness.periodSeconds }}
+          # Liveness probe: Pod is alive and not deadlocked
+          livenessProbe:
+            httpGet:
+              path: {{ .Values.api.probes.liveness.path }}
+              port: 3001
+            initialDelaySeconds: {{ .Values.api.probes.liveness.initialDelaySeconds }}
+            periodSeconds: {{ .Values.api.probes.liveness.periodSeconds }}
+      volumes:
+        # PVC for SQLite database persistence
+        - name: platform-data
+          {{- if .Values.persistence.enabled }}
+          persistentVolumeClaim:
+            claimName: platform-data
+          {{- else }}
+          emptyDir: {}
+          {{- end }}
+        # EmptyDir for Helm charts — in production, charts are baked into the image
+        # or mounted from a ConfigMap. EmptyDir is the default placeholder.
+        - name: helm-charts
+          emptyDir: {}

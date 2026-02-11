@@ -1,0 +1,90 @@
+# ============================================================
+# Global settings (shared across all templates)
+# ============================================================
+global:
+  domain: "127.0.0.1.nip.io"
+  storageClass: "standard"
+  labels:
+    managed-by: "provisioning-platform"
+
+# ============================================================
+# Platform API
+# ============================================================
+api:
+  replicaCount: 1
+  image:
+    repository: store-platform-api
+    tag: "latest"
+    pullPolicy: IfNotPresent
+  service:
+    type: ClusterIP
+    port: 3001
+  resources:
+    requests:
+      memory: "128Mi"
+      cpu: "100m"
+    limits:
+      memory: "512Mi"
+      cpu: "500m"
+  config:
+    maxStoresPerUser: 3
+    provisioningTimeoutMinutes: 10
+    reconciliationIntervalSeconds: 30
+    logLevel: "info"
+  probes:
+    readiness:
+      path: /api/health
+      initialDelaySeconds: 5
+      periodSeconds: 10
+    liveness:
+      path: /api/health
+      initialDelaySeconds: 15
+      periodSeconds: 30
+
+# ============================================================
+# Dashboard (React SPA served by nginx)
+# ============================================================
+dashboard:
+  replicaCount: 1
+  image:
+    repository: store-platform-dashboard
+    tag: "latest"
+    pullPolicy: IfNotPresent
+  service:
+    type: ClusterIP
+    port: 80
+  resources:
+    requests:
+      memory: "64Mi"
+      cpu: "50m"
+    limits:
+      memory: "128Mi"
+      cpu: "100m"
+
+# ============================================================
+# Ingress
+# ============================================================
+ingress:
+  enabled: true
+  className: nginx
+  annotations: {}
+  hosts:
+    platform: "platform"
+    api: "api"
+  tls:
+    enabled: false
+
+# ============================================================
+# Persistence (SQLite database storage)
+# ============================================================
+persistence:
+  enabled: true
+  size: "1Gi"
+  accessMode: ReadWriteOnce
+
+# ============================================================
+# Service Account
+# ============================================================
+serviceAccount:
+  create: true
+  name: "platform-sa"

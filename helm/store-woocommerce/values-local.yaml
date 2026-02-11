@@ -1,0 +1,27 @@
+# ============================================================
+# Kind-specific overrides — only what differs from defaults
+# ============================================================
+global:
+  domain: "127.0.0.1.nip.io"
+  storageClass: "standard"
+
+wordpress:
+  image:
+    pullPolicy: Never                 # Images pre-loaded into Kind via `kind load`
+
+mysql:
+  image:
+    pullPolicy: IfNotPresent          # Standard Docker Hub image, not custom
+
+setup:
+  image:
+    pullPolicy: Never                 # Images pre-loaded into Kind via `kind load`
+
+ingress:
+  tls:
+    enabled: false
+
+# Lower resource quotas for local development
+quota:
+  cpu: "1"
+  memory: "1Gi"

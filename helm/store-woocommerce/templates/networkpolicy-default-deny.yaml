@@ -1,0 +1,17 @@
+# Default deny ALL ingress and egress traffic.
+# Zero-trust baseline: nothing can communicate until explicitly allowed.
+# This is the foundation of the network isolation strategy.
+{{- if .Values.networkPolicies.enabled }}
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny-all
+  labels:
+    {{- include "store.labels" . | nindent 4 }}
+spec:
+  # Match all pods in the namespace
+  podSelector: {}
+  policyTypes:
+    - Ingress
+    - Egress
+{{- end }}

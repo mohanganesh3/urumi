@@ -1,0 +1,19 @@
+# ResourceQuota prevents any single store from consuming all cluster resources.
+# Without this, a runaway WordPress instance could OOM-kill other stores.
+{{- if .Values.quota.enabled }}
+apiVersion: v1
+kind: ResourceQuota
+metadata:
+  name: store-quota
+  labels:
+    {{- include "store.labels" . | nindent 4 }}
+spec:
+  hard:
+    requests.cpu: {{ .Values.quota.cpu | quote }}
+    requests.memory: {{ .Values.quota.memory | quote }}
+    limits.cpu: {{ .Values.quota.cpu | quote }}
+    limits.memory: {{ .Values.quota.memory | quote }}
+    pods: {{ .Values.quota.pods | quote }}
+    persistentvolumeclaims: {{ .Values.quota.pvcs | quote }}
+    services: {{ .Values.quota.services | quote }}
+{{- end }}

@@ -1,0 +1,27 @@
+# Non-secret WordPress configuration.
+# Separates configuration from the container image so environment-specific
+# values can be injected via Helm without rebuilding the image.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: wordpress-config
+  labels:
+    {{- include "store.labels" . | nindent 4 }}
+    app.kubernetes.io/component: wordpress
+data:
+  WORDPRESS_DB_HOST: {{ include "store.mysqlHost" . | quote }}
+  WORDPRESS_DB_NAME: "wordpress"
+  WORDPRESS_DB_USER: "wordpress"
+  # WP_HOME and WP_SITEURL tell WordPress its own URL.
+  # Without these, WordPress generates links using the container's internal hostname
+  # instead of the public Ingress hostname.
+  {{- $storeUrl := include "store.url" . }}
+  {{- if .Values.ingress.tls.enabled }}
+  WORDPRESS_CONFIG_EXTRA: |
+    define('WP_HOME', 'https://{{ $storeUrl }}');
+    define('WP_SITEURL', 'https://{{ $storeUrl }}');
+  {{- else }}
+  WORDPRESS_CONFIG_EXTRA: |
+    define('WP_HOME', 'http://{{ $storeUrl }}');
+    define('WP_SITEURL', 'http://{{ $storeUrl }}');
+  {{- end }}

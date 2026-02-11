@@ -1,0 +1,36 @@
+===============================================================================
+  Store Provisioning Platform — Deployed Successfully!
+===============================================================================
+
+{{- $dashboardHost := include "platform.dashboardHost" . }}
+{{- $apiHost := include "platform.apiHost" . }}
+
+1. Platform Dashboard:
+{{- if .Values.ingress.tls.enabled }}
+   https://{{ $dashboardHost }}
+{{- else }}
+   http://{{ $dashboardHost }}
+{{- end }}
+
+2. Platform API:
+{{- if .Values.ingress.tls.enabled }}
+   https://{{ $apiHost }}
+{{- else }}
+   http://{{ $apiHost }}
+{{- end }}
+
+3. Check pod status:
+   kubectl get pods -n provisioning-platform
+
+4. Check API health:
+   curl http://{{ $apiHost }}/api/health
+
+5. Create your first store:
+   curl -X POST http://{{ $apiHost }}/api/stores \
+     -H "Content-Type: application/json" \
+     -d '{"name": "My First Store", "type": "woocommerce", "user_id": "user-1"}'
+
+6. View all stores:
+   curl http://{{ $apiHost }}/api/stores
+
+===============================================================================

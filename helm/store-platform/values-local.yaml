@@ -1,0 +1,20 @@
+# ============================================================
+# Kind-specific overrides — only what differs from defaults
+# ============================================================
+global:
+  domain: "127.0.0.1.nip.io"
+  storageClass: "standard"
+
+api:
+  image:
+    pullPolicy: Never              # Images pre-loaded into Kind via `kind load`
+  config:
+    logLevel: "debug"              # Verbose logging for development
+
+dashboard:
+  image:
+    pullPolicy: Never              # Images pre-loaded into Kind via `kind load`
+
+ingress:
+  tls:
+    enabled: false                 # No TLS locally (HTTP only)

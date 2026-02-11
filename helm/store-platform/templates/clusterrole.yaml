@@ -1,0 +1,68 @@
+# ClusterRole for the platform API ServiceAccount.
+# The platform API is a Kubernetes controller that creates and manages resources
+# across multiple namespaces (one per store). It needs cluster-wide permissions
+# because it creates namespaces dynamically.
+#
+# Each permission is justified by a specific platform operation:
+# - namespaces: create/delete store namespaces
+# - pods/events: monitor provisioning progress and pod health
+# - services/ingresses: verify store accessibility
+# - secrets/configmaps: Helm creates these when installing store charts
+# - deployments: Helm manages WordPress and MySQL deployments
+# - jobs: Helm post-install hooks (WooCommerce setup)
+# - networkpolicies: per-store network isolation
+# - resourcequotas/limitranges: per-store resource limits
+# - serviceaccounts/roles/rolebindings: per-store RBAC
+# - pvcs: per-store persistent storage
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: platform-cluster-role
+  labels:
+    {{- include "platform.labels" . | nindent 4 }}
+rules:
+  # Namespace management (create/delete store namespaces)
+  - apiGroups: [""]
+    resources: ["namespaces"]
+    verbs: ["create", "get", "list", "delete"]
+  # Pod monitoring (readiness checks, event watching across namespaces)
+  - apiGroups: [""]
+    resources: ["pods", "events"]
+    verbs: ["get", "list", "watch"]
+  # Service monitoring (verify store Services are created)
+  - apiGroups: [""]
+    resources: ["services"]
+    verbs: ["get", "list"]
+  # Ingress management (Helm creates per-store Ingress resources)
+  - apiGroups: ["networking.k8s.io"]
+    resources: ["ingresses"]
+    verbs: ["get", "list", "create", "update", "delete"]
+  # Secret and ConfigMap management (Helm creates per-store secrets/configmaps,
+  # API reads WooCommerce API keys from secrets)
+  - apiGroups: [""]
+    resources: ["secrets", "configmaps"]
+    verbs: ["create", "get", "list", "update", "delete"]
+  # Deployment management (Helm creates WordPress and MySQL deployments)
+  - apiGroups: ["apps"]
+    resources: ["deployments"]
+    verbs: ["create", "get", "list", "update", "delete"]
+  # Job management (Helm post-install hooks for WooCommerce setup)
+  - apiGroups: ["batch"]
+    resources: ["jobs"]
+    verbs: ["create", "get", "list", "delete"]
+  # NetworkPolicy management (per-store network isolation)
+  - apiGroups: ["networking.k8s.io"]
+    resources: ["networkpolicies"]
+    verbs: ["create", "get", "list", "update", "delete"]
+  # ResourceQuota and LimitRange (per-store resource limits)
+  - apiGroups: [""]
+    resources: ["resourcequotas", "limitranges", "serviceaccounts"]
+    verbs: ["create", "get", "list", "update", "delete"]
+  # RBAC for store namespaces (Helm creates per-store roles/bindings)
+  - apiGroups: ["rbac.authorization.k8s.io"]
+    resources: ["roles", "rolebindings"]
+    verbs: ["create", "get", "list", "update", "delete"]
+  # PVC management (per-store persistent storage for MySQL and WordPress)
+  - apiGroups: [""]
+    resources: ["persistentvolumeclaims"]
+    verbs: ["create", "get", "list", "delete"]

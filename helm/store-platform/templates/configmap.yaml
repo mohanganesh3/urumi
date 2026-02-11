@@ -1,0 +1,25 @@
+# ConfigMap for platform API runtime configuration.
+# Non-secret values that control provisioning behavior.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: platform-config
+  namespace: provisioning-platform
+  labels:
+    {{- include "platform.labels" . | nindent 4 }}
+    app.kubernetes.io/component: api
+data:
+  # Store quota enforcement
+  MAX_STORES_PER_USER: {{ .Values.api.config.maxStoresPerUser | quote }}
+  # Provisioning timeout in milliseconds (converted from minutes)
+  PROVISIONING_TIMEOUT_MS: {{ mul .Values.api.config.provisioningTimeoutMinutes 60000 | quote }}
+  # Reconciliation loop interval in milliseconds (converted from seconds)
+  RECONCILIATION_INTERVAL_MS: {{ mul .Values.api.config.reconciliationIntervalSeconds 1000 | quote }}
+  # Cluster domain for generating store URLs
+  CLUSTER_DOMAIN: {{ .Values.global.domain | quote }}
+  # Path to the store Helm chart inside the API container
+  HELM_CHART_PATH: "/charts/store-woocommerce"
+  # Logging level
+  LOG_LEVEL: {{ .Values.api.config.logLevel | quote }}
+  # Node environment
+  NODE_ENV: {{ ternary "production" "development" (eq .Values.api.config.logLevel "warn") | quote }}

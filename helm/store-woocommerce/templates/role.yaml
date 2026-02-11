@@ -1,0 +1,13 @@
+# Role with empty rules — store pods (WordPress/MySQL) don't need Kubernetes API access.
+# If a container is compromised, the attacker cannot interact with the K8s API.
+# This is defense in depth: even with a valid ServiceAccount token, there are
+# zero permissions to abuse.
+{{- if .Values.rbac.create }}
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: store-role
+  labels:
+    {{- include "store.labels" . | nindent 4 }}
+rules: []
+{{- end }}

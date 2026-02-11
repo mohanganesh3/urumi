@@ -1,0 +1,125 @@
+# ============================================================
+# Store identity (REQUIRED — same interface as store-woocommerce)
+# ============================================================
+storeId: ""                         # REQUIRED: UUID v4, passed via --set
+storeName: ""                       # REQUIRED: human-readable name
+userId: ""                          # REQUIRED: owner user ID for quota enforcement
+
+# ============================================================
+# Global settings
+# ============================================================
+global:
+  domain: "127.0.0.1.nip.io"
+  storageClass: "standard"
+
+# ============================================================
+# MedusaJS Application
+# TODO: Implement in Round 2
+# ============================================================
+# medusa:
+#   image:
+#     repository: store-medusa
+#     tag: "latest"
+#     pullPolicy: IfNotPresent
+#   replicaCount: 1
+#   resources:
+#     requests:
+#       memory: "256Mi"
+#       cpu: "200m"
+#     limits:
+#       memory: "512Mi"
+#       cpu: "500m"
+#   persistence:
+#     enabled: true
+#     size: "2Gi"
+
+# ============================================================
+# PostgreSQL (MedusaJS requires PostgreSQL, not MySQL)
+# TODO: Implement in Round 2
+# ============================================================
+# postgresql:
+#   image:
+#     repository: postgres
+#     tag: "15"
+#     pullPolicy: IfNotPresent
+#   resources:
+#     requests:
+#       memory: "256Mi"
+#       cpu: "100m"
+#     limits:
+#       memory: "512Mi"
+#       cpu: "500m"
+#   persistence:
+#     enabled: true
+#     size: "5Gi"
+
+# ============================================================
+# Redis (MedusaJS uses Redis for caching and event bus)
+# TODO: Implement in Round 2
+# ============================================================
+# redis:
+#   image:
+#     repository: redis
+#     tag: "7-alpine"
+#     pullPolicy: IfNotPresent
+#   resources:
+#     requests:
+#       memory: "64Mi"
+#       cpu: "50m"
+#     limits:
+#       memory: "128Mi"
+#       cpu: "100m"
+
+# ============================================================
+# MedusaJS Admin Dashboard
+# TODO: Implement in Round 2
+# ============================================================
+# admin:
+#   image:
+#     repository: store-medusa-admin
+#     tag: "latest"
+#     pullPolicy: IfNotPresent
+#   resources:
+#     requests:
+#       memory: "64Mi"
+#       cpu: "50m"
+#     limits:
+#       memory: "128Mi"
+#       cpu: "100m"
+
+# ============================================================
+# Ingress
+# TODO: Implement in Round 2
+# ============================================================
+# ingress:
+#   enabled: true
+#   className: nginx
+#   annotations: {}
+#   tls:
+#     enabled: false
+
+# ============================================================
+# Resource Quotas
+# TODO: Implement in Round 2
+# ============================================================
+# quota:
+#   enabled: true
+#   cpu: "2"
+#   memory: "2Gi"
+#   pods: "10"
+#   pvcs: "5"
+#   services: "5"
+
+# ============================================================
+# Network Policies
+# TODO: Implement in Round 2
+# ============================================================
+# networkPolicies:
+#   enabled: true
+#   ingressNamespace: "ingress-nginx"
+
+# ============================================================
+# Labels applied to all resources
+# ============================================================
+commonLabels:
+  managed-by: "provisioning-platform"

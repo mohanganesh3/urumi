@@ -1,0 +1,12 @@
+apiVersion: v2
+name: store-woocommerce
+description: A single WooCommerce store (WordPress + MySQL) with full namespace isolation
+type: application
+version: 0.1.0
+appVersion: "6.4"
+keywords:
+  - woocommerce
+  - wordpress
+  - ecommerce
+maintainers:
+  - name: Mohan Ganesh

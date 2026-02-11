@@ -1,0 +1,26 @@
+# Allow all traffic within the same namespace.
+# WordPress must connect to MySQL, and the setup job must reach both.
+# Rather than creating individual policies for each pair, we allow all
+# intra-namespace communication since all pods in a store namespace are trusted.
+{{- if .Values.networkPolicies.enabled }}
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-intra-namespace
+  labels:
+    {{- include "store.labels" . | nindent 4 }}
+spec:
+  # Apply to all pods in the namespace
+  podSelector: {}
+  policyTypes:
+    - Ingress
+    - Egress
+  ingress:
+    - from:
+        # Same namespace (podSelector with no labels matches all pods in this namespace)
+        - podSelector: {}
+  egress:
+    - to:
+        # Same namespace
+        - podSelector: {}
+{{- end }}

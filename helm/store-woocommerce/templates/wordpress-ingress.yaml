@@ -1,0 +1,35 @@
+# Per-store Ingress resource.
+# Maps hostname store-{uuid}.{domain} to the WordPress Service.
+# Hostname-based routing is required because WordPress assumes it runs at the root path.
+{{- if .Values.ingress.enabled }}
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: store-ingress
+  labels:
+    {{- include "store.labels" . | nindent 4 }}
+    app.kubernetes.io/component: wordpress
+  {{- with .Values.ingress.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  ingressClassName: {{ .Values.ingress.className }}
+  {{- if .Values.ingress.tls.enabled }}
+  tls:
+    - hosts:
+        - {{ include "store.url" . }}
+      secretName: store-{{ .Values.storeId }}-tls
+  {{- end }}
+  rules:
+    - host: {{ include "store.url" . }}
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: wordpress-service
+                port:
+                  number: 80
+{{- end }}

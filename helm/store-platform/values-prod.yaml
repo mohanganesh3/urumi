@@ -1,0 +1,30 @@
+# ============================================================
+# Production (k3s VPS) overrides
+# ============================================================
+global:
+  domain: "stores.yourdomain.com"
+  storageClass: "local-path"
+
+api:
+  image:
+    pullPolicy: Always
+  resources:
+    requests:
+      memory: "256Mi"
+      cpu: "200m"
+    limits:
+      memory: "1Gi"
+      cpu: "1000m"
+  config:
+    maxStoresPerUser: 10
+    logLevel: "warn"
+
+dashboard:
+  image:
+    pullPolicy: Always
+
+ingress:
+  tls:
+    enabled: true
+  annotations:
+    cert-manager.io/cluster-issuer: "letsencrypt-prod"

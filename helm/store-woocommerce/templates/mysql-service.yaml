@@ -1,0 +1,20 @@
+# ClusterIP service exposing MySQL port 3306.
+# WordPress connects to MySQL via this stable DNS name ("mysql-service").
+# ClusterIP because MySQL should never be exposed externally.
+apiVersion: v1
+kind: Service
+metadata:
+  name: mysql-service
+  labels:
+    {{- include "store.labels" . | nindent 4 }}
+    app.kubernetes.io/component: mysql
+spec:
+  type: ClusterIP
+  ports:
+    - port: 3306
+      targetPort: 3306
+      protocol: TCP
+      name: mysql
+  selector:
+    app: mysql
+    store-id: {{ .Values.storeId | quote }}

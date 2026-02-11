@@ -1,0 +1,78 @@
+# WordPress + WooCommerce Deployment.
+# Uses a custom image with WooCommerce files pre-copied (immutable infrastructure).
+# WordPress is stateless (session state in MySQL), so horizontal scaling is safe.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: wordpress
+  labels:
+    {{- include "store.labels" . | nindent 4 }}
+    app.kubernetes.io/component: wordpress
+spec:
+  replicas: {{ .Values.wordpress.replicaCount }}
+  selector:
+    matchLabels:
+      app: wordpress
+      store-id: {{ .Values.storeId | quote }}
+  template:
+    metadata:
+      labels:
+        app: wordpress
+        store-id: {{ .Values.storeId | quote }}
+        managed-by: provisioning-platform
+    spec:
+      securityContext:
+        runAsUser: {{ .Values.wordpress.securityContext.runAsUser }}
+        runAsGroup: {{ .Values.wordpress.securityContext.runAsGroup }}
+        fsGroup: {{ .Values.wordpress.securityContext.fsGroup }}
+      {{- if .Values.rbac.create }}
+      serviceAccountName: store-sa
+      {{- end }}
+      containers:
+        - name: wordpress
+          image: "{{ .Values.wordpress.image.repository }}:{{ .Values.wordpress.image.tag }}"
+          imagePullPolicy: {{ .Values.wordpress.image.pullPolicy }}
+          ports:
+            - name: http
+              containerPort: 80
+              protocol: TCP
+          env:
+            # MySQL password injected from the mysql secret
+            - name: WORDPRESS_DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: mysql-credentials
+                  key: mysql-password
+          # Non-secret config from ConfigMap
+          envFrom:
+            - configMapRef:
+                name: wordpress-config
+          volumeMounts:
+            - name: wordpress-data
+              mountPath: /var/www/html/wp-content
+          resources:
+            {{- toYaml .Values.wordpress.resources | nindent 12 }}
+          # Readiness probe: WordPress is serving the login page
+          readinessProbe:
+            httpGet:
+              path: {{ .Values.wordpress.probes.readiness.path }}
+              port: 80
+            initialDelaySeconds: {{ .Values.wordpress.probes.readiness.initialDelaySeconds }}
+            periodSeconds: {{ .Values.wordpress.probes.readiness.periodSeconds }}
+            timeoutSeconds: {{ .Values.wordpress.probes.readiness.timeoutSeconds }}
+          # Liveness probe: WordPress process is alive and responsive
+          livenessProbe:
+            httpGet:
+              path: {{ .Values.wordpress.probes.liveness.path }}
+              port: 80
+            initialDelaySeconds: {{ .Values.wordpress.probes.liveness.initialDelaySeconds }}
+            periodSeconds: {{ .Values.wordpress.probes.liveness.periodSeconds }}
+            timeoutSeconds: {{ .Values.wordpress.probes.liveness.timeoutSeconds }}
+      volumes:
+        - name: wordpress-data
+          {{- if .Values.wordpress.persistence.enabled }}
+          persistentVolumeClaim:
+            claimName: wordpress-data
+          {{- else }}
+          emptyDir: {}
+          {{- end }}

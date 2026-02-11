@@ -1,0 +1,31 @@
+# Allow WordPress pods to reach the internet (ports 80 and 443).
+# WordPress needs this for plugin updates, WooCommerce API calls, and external resources.
+# Private IP ranges are excluded to prevent lateral movement between namespaces.
+{{- if .Values.networkPolicies.enabled }}
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-internet-egress
+  labels:
+    {{- include "store.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      app: wordpress
+  policyTypes:
+    - Egress
+  egress:
+    - to:
+        # Allow all IPs except private ranges (prevents lateral movement to other namespaces)
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except:
+              - 10.0.0.0/8
+              - 172.16.0.0/12
+              - 192.168.0.0/16
+      ports:
+        - protocol: TCP
+          port: 80
+        - protocol: TCP
+          port: 443
+{{- end }}

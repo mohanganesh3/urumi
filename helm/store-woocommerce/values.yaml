@@ -1,0 +1,152 @@
+# ============================================================
+# Store identity (REQUIRED — passed via --set at install time)
+# ============================================================
+storeId: ""                         # REQUIRED: UUID v4, e.g. "550e8400"
+storeName: ""                       # REQUIRED: human-readable name, e.g. "My Fashion Store"
+userId: ""                          # REQUIRED: owner user ID for quota enforcement
+
+# ============================================================
+# Global settings
+# ============================================================
+global:
+  domain: "127.0.0.1.nip.io"
+  storageClass: "standard"
+
+# ============================================================
+# WordPress + WooCommerce
+# ============================================================
+wordpress:
+  image:
+    repository: store-wordpress       # Custom image with WooCommerce pre-installed
+    tag: "latest"
+    pullPolicy: IfNotPresent
+  replicaCount: 1
+  resources:
+    requests:
+      memory: "256Mi"
+      cpu: "200m"
+    limits:
+      memory: "512Mi"
+      cpu: "500m"
+  persistence:
+    enabled: true
+    size: "2Gi"
+  probes:
+    readiness:
+      path: /wp-login.php
+      initialDelaySeconds: 30
+      periodSeconds: 10
+      timeoutSeconds: 5
+    liveness:
+      path: /wp-login.php
+      initialDelaySeconds: 60
+      periodSeconds: 30
+      timeoutSeconds: 5
+  autoscaling:
+    enabled: false
+    minReplicas: 1
+    maxReplicas: 3
+    targetCPUUtilizationPercentage: 70
+  securityContext:
+    runAsUser: 33                     # www-data user
+    runAsGroup: 33
+    fsGroup: 33
+
+# ============================================================
+# MySQL 8.0
+# ============================================================
+mysql:
+  image:
+    repository: mysql
+    tag: "8.0"
+    pullPolicy: IfNotPresent
+  resources:
+    requests:
+      memory: "256Mi"
+      cpu: "100m"
+    limits:
+      memory: "512Mi"
+      cpu: "500m"
+  persistence:
+    enabled: true
+    size: "5Gi"
+  probes:
+    readiness:
+      initialDelaySeconds: 15
+      periodSeconds: 10
+      timeoutSeconds: 5
+    liveness:
+      initialDelaySeconds: 30
+      periodSeconds: 30
+      timeoutSeconds: 5
+  securityContext:
+    runAsUser: 999                    # mysql user
+    runAsGroup: 999
+    fsGroup: 999
+
+# ============================================================
+# WooCommerce Setup Job (Helm post-install hook)
+# ============================================================
+setup:
+  image:
+    repository: store-woo-setup       # Custom image with WP-CLI
+    tag: "latest"
+    pullPolicy: IfNotPresent
+  timeoutSeconds: 300                 # 5 minute timeout for setup
+  sampleProducts: true                # Create sample products during setup
+
+# ============================================================
+# Ingress
+# ============================================================
+ingress:
+  enabled: true
+  className: nginx
+  annotations:
+    nginx.ingress.kubernetes.io/proxy-body-size: "50m"
+  tls:
+    enabled: false
+
+# ============================================================
+# Resource Quotas (per-namespace hard limits)
+# ============================================================
+quota:
+  enabled: true
+  cpu: "2"
+  memory: "2Gi"
+  pods: "10"
+  pvcs: "5"
+  services: "5"
+
+# ============================================================
+# Limit Range (default container resource constraints)
+# ============================================================
+limitRange:
+  enabled: true
+  default:
+    cpu: "500m"
+    memory: "512Mi"
+  defaultRequest:
+    cpu: "100m"
+    memory: "128Mi"
+  max:
+    cpu: "1"
+    memory: "1Gi"
+
+# ============================================================
+# Network Policies
+# ============================================================
+networkPolicies:
+  enabled: true
+  ingressNamespace: "ingress-nginx"
+
+# ============================================================
+# RBAC
+# ============================================================
+rbac:
+  create: true
+
+# ============================================================
+# Labels applied to all resources
+# ============================================================
+commonLabels:
+  managed-by: "provisioning-platform"

@@ -1,0 +1,36 @@
+===============================================================================
+  WooCommerce Store — Provisioning Started!
+===============================================================================
+
+  Store ID:    {{ .Values.storeId }}
+  Store Name:  {{ .Values.storeName }}
+  Namespace:   {{ include "store.namespace" . }}
+
+1. Store URL (when ready):
+{{- if .Values.ingress.tls.enabled }}
+   https://{{ include "store.url" . }}
+{{- else }}
+   http://{{ include "store.url" . }}
+{{- end }}
+
+2. WordPress Admin:
+{{- if .Values.ingress.tls.enabled }}
+   https://{{ include "store.url" . }}/wp-admin
+{{- else }}
+   http://{{ include "store.url" . }}/wp-admin
+{{- end }}
+
+3. Check pod status:
+   kubectl get pods -n {{ include "store.namespace" . }}
+
+4. Check store events:
+   kubectl get events -n {{ include "store.namespace" . }} --sort-by=.lastTimestamp
+
+5. View setup job logs:
+   kubectl logs -n {{ include "store.namespace" . }} -l app=woo-setup --tail=100
+
+WARNING: The WooCommerce setup job runs as a post-install hook and may take
+2-5 minutes to complete. WordPress needs to be fully ready before the setup
+job can configure WooCommerce, create products, and generate API keys.
+
+===============================================================================

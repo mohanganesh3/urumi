@@ -1,0 +1,173 @@
+# WooCommerce Setup Job — Helm post-install hook.
+# Runs after all resources are created and waits for WordPress to be ready,
+# then automates the complete WooCommerce configuration:
+# 1. Wait for WordPress to respond
+# 2. Install WordPress core (wp core install)
+# 3. Activate WooCommerce plugin
+# 4. Create sample products (if enabled)
+# 5. Enable Cash on Delivery payment method
+# 6. Generate WooCommerce REST API consumer keys
+#
+# If this hook fails, the entire Helm release fails, giving clear feedback.
+# Retry via `helm upgrade` re-runs the hook.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: woocommerce-setup
+  labels:
+    {{- include "store.labels" . | nindent 4 }}
+    app: woo-setup
+    app.kubernetes.io/component: setup
+  annotations:
+    # Helm hook configuration
+    "helm.sh/hook": post-install
+    "helm.sh/hook-weight": "5"
+    # Delete the job pod after successful completion to avoid cluttering the namespace
+    "helm.sh/hook-delete-policy": hook-succeeded
+spec:
+  activeDeadlineSeconds: {{ .Values.setup.timeoutSeconds }}
+  backoffLimit: 3
+  template:
+    metadata:
+      labels:
+        app: woo-setup
+        store-id: {{ .Values.storeId | quote }}
+        managed-by: provisioning-platform
+    spec:
+      restartPolicy: Never
+      containers:
+        - name: setup
+          image: "{{ .Values.setup.image.repository }}:{{ .Values.setup.image.tag }}"
+          imagePullPolicy: {{ .Values.setup.image.pullPolicy }}
+          env:
+            # WordPress admin credentials from secret
+            - name: WP_ADMIN_USER
+              valueFrom:
+                secretKeyRef:
+                  name: wordpress-credentials
+                  key: wordpress-admin-user
+            - name: WP_ADMIN_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: wordpress-credentials
+                  key: wordpress-admin-password
+            - name: WP_ADMIN_EMAIL
+              valueFrom:
+                secretKeyRef:
+                  name: wordpress-credentials
+                  key: wordpress-admin-email
+            # MySQL credentials from secret
+            - name: MYSQL_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: mysql-credentials
+                  key: mysql-password
+            # Store configuration
+            - name: STORE_URL
+              {{- if .Values.ingress.tls.enabled }}
+              value: "https://{{ include "store.url" . }}"
+              {{- else }}
+              value: "http://{{ include "store.url" . }}"
+              {{- end }}
+            - name: STORE_NAME
+              value: {{ .Values.storeName | quote }}
+            - name: WORDPRESS_HOST
+              value: "wordpress-service"
+            - name: MYSQL_HOST
+              value: {{ include "store.mysqlHost" . | quote }}
+            - name: SAMPLE_PRODUCTS
+              value: {{ .Values.setup.sampleProducts | quote }}
+          command:
+            - /bin/sh
+            - -c
+            - |
+              set -e
+              echo "=== WooCommerce Setup Job Started ==="
+              echo "Store: ${STORE_NAME} (${STORE_URL})"
+
+              # Decode base64-encoded secrets
+              ADMIN_USER=$(echo "${WP_ADMIN_USER}" | base64 -d)
+              ADMIN_PASS=$(echo "${WP_ADMIN_PASSWORD}" | base64 -d)
+              ADMIN_EMAIL=$(echo "${WP_ADMIN_EMAIL}" | base64 -d)
+
+              # Step 1: Wait for WordPress to be ready
+              echo "--- Waiting for WordPress to respond ---"
+              RETRIES=60
+              DELAY=5
+              for i in $(seq 1 ${RETRIES}); do
+                if curl -sf -o /dev/null "http://${WORDPRESS_HOST}/wp-login.php"; then
+                  echo "WordPress is ready!"
+                  break
+                fi
+                if [ "$i" -eq "${RETRIES}" ]; then
+                  echo "ERROR: WordPress did not become ready within $((RETRIES * DELAY)) seconds"
+                  exit 1
+                fi
+                echo "Attempt ${i}/${RETRIES} — WordPress not ready, retrying in ${DELAY}s..."
+                sleep ${DELAY}
+              done
+
+              # Step 2: Install WordPress core
+              echo "--- Installing WordPress core ---"
+              wp core install \
+                --url="${STORE_URL}" \
+                --title="${STORE_NAME}" \
+                --admin_user="${ADMIN_USER}" \
+                --admin_password="${ADMIN_PASS}" \
+                --admin_email="${ADMIN_EMAIL}" \
+                --path=/var/www/html \
+                --skip-email
+
+              # Step 3: Activate WooCommerce plugin
+              echo "--- Activating WooCommerce ---"
+              wp plugin activate woocommerce --path=/var/www/html
+
+              # Step 4: Create sample products (if enabled)
+              if [ "${SAMPLE_PRODUCTS}" = "true" ]; then
+                echo "--- Creating sample products ---"
+                wp wc product create \
+                  --name="Classic T-Shirt" \
+                  --type=simple \
+                  --regular_price="29.99" \
+                  --description="A comfortable cotton t-shirt" \
+                  --short_description="Classic cotton tee" \
+                  --user="${ADMIN_USER}" \
+                  --path=/var/www/html || true
+
+                wp wc product create \
+                  --name="Running Shoes" \
+                  --type=simple \
+                  --regular_price="89.99" \
+                  --description="Lightweight running shoes for everyday use" \
+                  --short_description="Lightweight runners" \
+                  --user="${ADMIN_USER}" \
+                  --path=/var/www/html || true
+
+                wp wc product create \
+                  --name="Wireless Headphones" \
+                  --type=simple \
+                  --regular_price="49.99" \
+                  --description="Bluetooth wireless headphones with noise cancellation" \
+                  --short_description="Wireless BT headphones" \
+                  --user="${ADMIN_USER}" \
+                  --path=/var/www/html || true
+              fi
+
+              # Step 5: Enable Cash on Delivery payment method
+              echo "--- Enabling Cash on Delivery ---"
+              wp wc payment_gateway update cod \
+                --enabled=true \
+                --user="${ADMIN_USER}" \
+                --path=/var/www/html || true
+
+              # Step 6: Generate WooCommerce REST API consumer keys
+              echo "--- Generating WooCommerce API keys ---"
+              wp wc customer_key create \
+                --user="${ADMIN_USER}" \
+                --description="Platform API Key" \
+                --permissions=read_write \
+                --path=/var/www/html || true
+
+              echo "=== WooCommerce Setup Job Complete ==="
+              echo "Store URL: ${STORE_URL}"
+              echo "Admin URL: ${STORE_URL}/wp-admin"

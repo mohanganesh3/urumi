@@ -1,0 +1,23 @@
+# Kind cluster configuration for the Store Provisioning Platform.
+# Exposes ports 80/443 on the host for NGINX Ingress Controller,
+# enabling hostname-based routing via nip.io wildcard DNS.
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+name: store-platform
+nodes:
+  - role: control-plane
+    kubeadmConfigPatches:
+      - |
+        kind: InitConfiguration
+        nodeRegistration:
+          kubeletExtraArgs:
+            node-labels: "ingress-ready=true"
+    extraPortMappings:
+      # HTTP — NGINX Ingress listens here
+      - containerPort: 80
+        hostPort: 80
+        protocol: TCP
+      # HTTPS — NGINX Ingress listens here
+      - containerPort: 443
+        hostPort: 443
+        protocol: TCP

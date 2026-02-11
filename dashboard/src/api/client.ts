@@ -1,0 +1,195 @@
+import type {
+  Store,
+  StoreEvent,
+  AuditLogEntry,
+  CreateStoreRequest,
+  HealthStatus,
+  ApiError,
+} from './types';
+
+/**
+ * Base URL for API requests.
+ * In development, Vite proxies /api to http://localhost:3001.
+ * In production, nginx serves both the SPA and proxies /api to the API service.
+ */
+const API_BASE = '/api';
+
+/**
+ * Default user ID for requests.
+ * In a real system this would come from authentication.
+ * For this platform, we use a static user ID for development.
+ */
+const DEFAULT_USER_ID = 'user-dashboard-001';
+
+/**
+ * Generic fetch wrapper with error handling, JSON parsing, and auth headers.
+ * All API client functions use this as the base transport layer.
+ *
+ * @param path - API path relative to API_BASE (e.g., '/stores')
+ * @param options - Standard fetch RequestInit options
+ * @returns Parsed JSON response of type T
+ * @throws ApiError on non-OK HTTP responses
+ */
+async function fetchApi<T>(
+  path: string,
+  options: RequestInit = {},
+): Promise<T> {
+  const url = `${API_BASE}${path}`;
+
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+    'X-User-Id': DEFAULT_USER_ID,
+    ...((options.headers as Record<string, string>) ?? {}),
+  };
+
+  const response = await fetch(url, {
+    ...options,
+    headers,
+  });
+
+  if (!response.ok) {
+    let errorBody: { message?: string; code?: string } = {};
+    try {
+      errorBody = (await response.json()) as { message?: string; code?: string };
+    } catch {
+      // Response body may not be JSON
+    }
+
+    const apiError: ApiError = {
+      status: response.status,
+      message:
+        errorBody.message ?? `Request failed with status ${response.status}`,
+      code: errorBody.code,
+    };
+
+    throw apiError;
+  }
+
+  // Handle 204 No Content responses
+  if (response.status === 204) {
+    return undefined as T;
+  }
+
+  return response.json() as Promise<T>;
+}
+
+/**
+ * Fetch all stores, optionally filtered by status or user.
+ *
+ * @param filters - Optional query parameters for filtering
+ * @returns Array of Store objects
+ */
+export async function getStores(
+  filters?: { status?: string; user_id?: string },
+): Promise<Store[]> {
+  const params = new URLSearchParams();
+  if (filters?.status) {
+    params.set('status', filters.status);
+  }
+  if (filters?.user_id) {
+    params.set('user_id', filters.user_id);
+  }
+
+  const query = params.toString();
+  const path = query ? `/stores?${query}` : '/stores';
+  return fetchApi<Store[]>(path);
+}
+
+/**
+ * Fetch a single store by ID, including full details.
+ *
+ * @param id - Store UUID
+ * @returns Full Store object with URLs, error messages, etc.
+ */
+export async function getStore(id: string): Promise<Store> {
+  return fetchApi<Store>(`/stores/${id}`);
+}
+
+/**
+ * Create a new store. Returns immediately with 202 Accepted.
+ * The store will be in 'pending' status — poll for updates.
+ *
+ * @param req - Store creation parameters (name and type)
+ * @returns Newly created Store object with pending status
+ */
+export async function createStore(req: CreateStoreRequest): Promise<Store> {
+  return fetchApi<Store>('/stores', {
+    method: 'POST',
+    body: JSON.stringify(req),
+  });
+}
+
+/**
+ * Delete a store. Returns immediately with 202 Accepted.
+ * The store transitions to 'deleting' status — poll for updates.
+ *
+ * @param id - Store UUID to delete
+ * @returns Updated Store object with deleting status
+ */
+export async function deleteStore(id: string): Promise<Store> {
+  return fetchApi<Store>(`/stores/${id}`, {
+    method: 'DELETE',
+  });
+}
+
+/**
+ * Retry provisioning for a failed store.
+ * The store transitions back to 'provisioning' status.
+ *
+ * @param id - Store UUID to retry
+ * @returns Updated Store object
+ */
+export async function retryStore(id: string): Promise<Store> {
+  return fetchApi<Store>(`/stores/${id}/retry`, {
+    method: 'POST',
+  });
+}
+
+/**
+ * Fetch provisioning events for a specific store.
+ * Events are ordered chronologically (oldest first).
+ *
+ * @param id - Store UUID
+ * @returns Array of StoreEvent objects for the timeline
+ */
+export async function getStoreEvents(id: string): Promise<StoreEvent[]> {
+  return fetchApi<StoreEvent[]>(`/stores/${id}/events`);
+}
+
+/**
+ * Fetch the audit log, optionally filtered by action type.
+ *
+ * @param filters - Optional query parameters
+ * @returns Array of AuditLogEntry objects
+ */
+export async function getAuditLog(
+  filters?: { action?: string; store_id?: string; limit?: number; offset?: number },
+): Promise<AuditLogEntry[]> {
+  const params = new URLSearchParams();
+  if (filters?.action) {
+    params.set('action', filters.action);
+  }
+  if (filters?.store_id) {
+    params.set('store_id', filters.store_id);
+  }
+  if (filters?.limit !== undefined) {
+    params.set('limit', String(filters.limit));
+  }
+  if (filters?.offset !== undefined) {
+    params.set('offset', String(filters.offset));
+  }
+
+  const query = params.toString();
+  const path = query ? `/audit-log?${query}` : '/audit-log';
+  return fetchApi<AuditLogEntry[]>(path);
+}
+
+/**
+ * Fetch platform health status.
+ * Includes cluster connectivity, ingress status, and store counts.
+ *
+ * @returns HealthStatus object
+ */
+export async function getHealth(): Promise<HealthStatus> {
+  return fetchApi<HealthStatus>('/health');
+}

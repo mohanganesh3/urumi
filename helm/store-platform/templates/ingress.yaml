@@ -1,0 +1,45 @@
+{{- if .Values.ingress.enabled }}
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: platform-ingress
+  namespace: provisioning-platform
+  labels:
+    {{- include "platform.labels" . | nindent 4 }}
+  {{- with .Values.ingress.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  ingressClassName: {{ .Values.ingress.className }}
+  {{- if .Values.ingress.tls.enabled }}
+  tls:
+    - hosts:
+        - {{ include "platform.dashboardHost" . }}
+        - {{ include "platform.apiHost" . }}
+      secretName: platform-tls
+  {{- end }}
+  rules:
+    # Dashboard: platform.{domain} -> dashboard-service:80
+    - host: {{ include "platform.dashboardHost" . }}
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: dashboard-service
+                port:
+                  number: {{ .Values.dashboard.service.port }}
+    # API: api.{domain} -> api-service:3001
+    - host: {{ include "platform.apiHost" . }}
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: api-service
+                port:
+                  number: {{ .Values.api.service.port }}
+{{- end }}

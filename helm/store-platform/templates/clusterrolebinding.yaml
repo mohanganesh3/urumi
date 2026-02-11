@@ -1,0 +1,16 @@
+# Binds the platform ClusterRole to the platform ServiceAccount.
+# This gives the API pod the permissions it needs to manage store namespaces.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: platform-cluster-rolebinding
+  labels:
+    {{- include "platform.labels" . | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: platform-cluster-role
+subjects:
+  - kind: ServiceAccount
+    name: {{ include "platform.serviceAccountName" . }}
+    namespace: provisioning-platform

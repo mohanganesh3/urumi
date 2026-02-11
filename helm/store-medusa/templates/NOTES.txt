@@ -1,0 +1,35 @@
+===============================================================================
+  MedusaJS Store — STUB CHART
+===============================================================================
+
+  MedusaJS store support is planned for Round 2.
+  This chart is a stub and does not deploy any resources.
+
+  When implemented, a MedusaJS store will include:
+
+  1. PostgreSQL database (MedusaJS requires PostgreSQL, not MySQL)
+     - Per-store isolated database with PVC persistence
+     - Auto-generated credentials using lookup + randAlphaNum pattern
+
+  2. Redis instance (caching and event bus)
+     - Per-store Redis for session caching and pub/sub events
+     - Optional persistence for cache warming on restart
+
+  3. MedusaJS application server
+     - Node.js/Express-based headless commerce backend
+     - REST and GraphQL APIs out of the box
+     - Plugin system for payment providers, fulfillment, etc.
+
+  4. MedusaJS Admin Dashboard
+     - React-based admin UI for store management
+     - Served by nginx, same pattern as the platform dashboard
+
+  5. Full namespace isolation (same as WooCommerce stores)
+     - ResourceQuota, LimitRange, NetworkPolicy, RBAC
+     - Ingress with hostname-based routing
+
+  The chart interface (storeId, storeName, userId, global.domain)
+  matches store-woocommerce so the platform API can install either
+  chart type using the same provisioning logic.
+
+===============================================================================

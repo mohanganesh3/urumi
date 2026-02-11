@@ -1,0 +1,13 @@
+apiVersion: v2
+name: store-medusa
+description: "MedusaJS store chart (stub -- implementation pending for Round 2)"
+type: application
+version: 0.1.0
+appVersion: "2.0.0"
+keywords:
+  - medusa
+  - medusajs
+  - ecommerce
+  - headless
+maintainers:
+  - name: Mohan Ganesh
