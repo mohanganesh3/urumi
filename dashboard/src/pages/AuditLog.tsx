@@ -100,8 +100,8 @@ function AuditLog(): React.JSX.Element {
    */
   const sortedEntries = entries
     ? [...entries].sort((a, b) => {
-        const dateA = new Date(a.created_at).getTime();
-        const dateB = new Date(b.created_at).getTime();
+        const dateA = new Date(a.createdAt).getTime();
+        const dateB = new Date(b.createdAt).getTime();
         return sortDesc ? dateB - dateA : dateA - dateB;
       })
     : [];
@@ -301,7 +301,7 @@ function AuditLog(): React.JSX.Element {
                   >
                     {/* Timestamp */}
                     <td className="whitespace-nowrap px-6 py-4 text-sm text-gray-500">
-                      {formatTimestamp(entry.created_at)}
+                      {formatTimestamp(entry.createdAt)}
                     </td>
 
                     {/* Action Badge */}
@@ -315,12 +315,12 @@ function AuditLog(): React.JSX.Element {
 
                     {/* Store ID (linked) */}
                     <td className="whitespace-nowrap px-6 py-4">
-                      {entry.store_id ? (
+                      {entry.storeId ? (
                         <Link
-                          to={`/stores/${entry.store_id}`}
+                          to={`/stores/${entry.storeId}`}
                           className="inline-flex items-center gap-1 font-mono text-sm text-blue-600 hover:text-blue-700 hover:underline"
                         >
-                          {entry.store_id.substring(0, 8)}...
+                          {entry.storeId.substring(0, 8)}...
                           <ExternalLink className="h-3 w-3" />
                         </Link>
                       ) : (
@@ -330,7 +330,7 @@ function AuditLog(): React.JSX.Element {
 
                     {/* User */}
                     <td className="whitespace-nowrap px-6 py-4 font-mono text-sm text-gray-600">
-                      {entry.user_id}
+                      {entry.userId}
                     </td>
 
                     {/* Details */}

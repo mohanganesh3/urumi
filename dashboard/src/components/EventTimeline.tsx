@@ -14,7 +14,7 @@ interface EventTimelineProps {
  * Maps event types to their icon component and color scheme.
  */
 const EVENT_TYPE_CONFIG: Record<
-  StoreEvent['event_type'],
+  StoreEvent['eventType'],
   {
     icon: typeof Info;
     iconColor: string;
@@ -77,7 +77,7 @@ function EventTimeline({ events }: EventTimelineProps): React.JSX.Element {
     <div className="flow-root">
       <ul className="-mb-8" role="list">
         {events.map((event, index) => {
-          const config = EVENT_TYPE_CONFIG[event.event_type];
+          const config = EVENT_TYPE_CONFIG[event.eventType];
           const sourceStyle = SOURCE_STYLES[event.source];
           const IconComponent = config.icon;
           const isLast = index === events.length - 1;
@@ -88,9 +88,9 @@ function EventTimeline({ events }: EventTimelineProps): React.JSX.Element {
            */
           let formattedTime: string;
           try {
-            formattedTime = format(new Date(event.created_at), 'MMM d, HH:mm:ss');
+            formattedTime = format(new Date(event.createdAt), 'MMM d, HH:mm:ss');
           } catch {
-            formattedTime = event.created_at;
+            formattedTime = event.createdAt;
           }
 
           return (

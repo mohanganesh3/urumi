@@ -17,7 +17,7 @@ export type StoreType = 'woocommerce' | 'medusa';
 
 /**
  * Full store object as returned by the Platform API.
- * Maps directly to the stores table in SQLite.
+ * Field names match the API's camelCase convention.
  */
 export interface Store {
   /** UUID v4 identifier */
@@ -29,27 +29,27 @@ export interface Store {
   /** Current lifecycle status */
   status: StoreStatus;
   /** Owner user ID */
-  user_id: string;
+  userId: string;
   /** Helm release name (store-{id}) */
-  helm_release: string | null;
+  helmRelease: string | null;
   /** Kubernetes namespace (store-{id}) */
   namespace: string | null;
   /** Public storefront URL (available when ready) */
-  store_url: string | null;
+  storeUrl: string | null;
   /** WordPress admin URL (available when ready) */
-  admin_url: string | null;
+  adminUrl: string | null;
   /** Last error message (when status is failed) */
-  error_message: string | null;
+  errorMessage: string | null;
   /** Number of provisioning retry attempts */
-  retry_count: number;
+  retryCount: number;
   /** ISO 8601 creation timestamp */
-  created_at: string;
+  createdAt: string;
   /** ISO 8601 last update timestamp */
-  updated_at: string;
+  updatedAt: string;
   /** ISO 8601 timestamp when store became ready */
-  provisioned_at: string | null;
+  provisionedAt: string | null;
   /** ISO 8601 timestamp when store was fully deleted */
-  deleted_at: string | null;
+  deletedAt: string | null;
 }
 
 /**
@@ -60,15 +60,15 @@ export interface StoreEvent {
   /** Auto-increment ID */
   id: number;
   /** Parent store UUID */
-  store_id: string;
+  storeId: string;
   /** Event severity level */
-  event_type: 'info' | 'warning' | 'error';
+  eventType: 'info' | 'warning' | 'error';
   /** Human-readable event description */
   message: string;
   /** System that generated the event */
   source: 'platform' | 'helm' | 'kubernetes';
   /** ISO 8601 event timestamp */
-  created_at: string;
+  createdAt: string;
 }
 
 /**
@@ -79,15 +79,15 @@ export interface AuditLogEntry {
   /** Auto-increment ID */
   id: number;
   /** Related store UUID (null for non-store actions) */
-  store_id: string | null;
+  storeId: string | null;
   /** User who performed the action */
-  user_id: string;
+  userId: string;
   /** Action identifier (e.g., 'store.create', 'store.delete.start') */
   action: string;
   /** JSON string with additional context */
   details: string | null;
   /** ISO 8601 timestamp */
-  created_at: string;
+  createdAt: string;
 }
 
 /**
@@ -102,27 +102,19 @@ export interface CreateStoreRequest {
 
 /**
  * Platform health status as returned by GET /api/health.
+ * Matches the API's HealthResponse shape.
  */
 export interface HealthStatus {
   /** Overall platform health */
-  status: 'healthy' | 'unhealthy';
+  status: 'healthy' | 'degraded' | 'unhealthy';
   /** Whether the API can reach the Kubernetes cluster */
-  cluster_connected: boolean;
+  clusterConnected: boolean;
   /** Kubernetes cluster version */
-  cluster_version?: string;
-  /** Ingress controller status */
-  ingress_controller?: string;
-  /** Database connection status */
-  database?: string;
-  /** Platform uptime in seconds */
-  uptime_seconds: number;
-  /** Store count summary */
-  stores: {
-    total: number;
-    ready: number;
-    provisioning: number;
-    failed: number;
-  };
+  clusterVersion?: string;
+  /** API uptime in seconds */
+  uptime: number;
+  /** Store counts broken down by status */
+  stores: Record<StoreStatus, number>;
 }
 
 /**

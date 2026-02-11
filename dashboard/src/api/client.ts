@@ -23,11 +23,11 @@ const DEFAULT_USER_ID = 'user-dashboard-001';
 
 /**
  * Generic fetch wrapper with error handling, JSON parsing, and auth headers.
- * All API client functions use this as the base transport layer.
+ * Automatically unwraps the API's `{ data: T }` response envelope.
  *
  * @param path - API path relative to API_BASE (e.g., '/stores')
  * @param options - Standard fetch RequestInit options
- * @returns Parsed JSON response of type T
+ * @returns Unwrapped data payload of type T
  * @throws ApiError on non-OK HTTP responses
  */
 async function fetchApi<T>(
@@ -70,24 +70,26 @@ async function fetchApi<T>(
     return undefined as T;
   }
 
-  return response.json() as Promise<T>;
+  const json = (await response.json()) as { data: T };
+  return json.data;
 }
 
 /**
  * Fetch all stores, optionally filtered by status or user.
+ * The API returns paginated results; we extract the data array.
  *
  * @param filters - Optional query parameters for filtering
  * @returns Array of Store objects
  */
 export async function getStores(
-  filters?: { status?: string; user_id?: string },
+  filters?: { status?: string; userId?: string },
 ): Promise<Store[]> {
   const params = new URLSearchParams();
   if (filters?.status) {
     params.set('status', filters.status);
   }
-  if (filters?.user_id) {
-    params.set('user_id', filters.user_id);
+  if (filters?.userId) {
+    params.set('userId', filters.userId);
   }
 
   const query = params.toString();
@@ -158,19 +160,20 @@ export async function getStoreEvents(id: string): Promise<StoreEvent[]> {
 
 /**
  * Fetch the audit log, optionally filtered by action type.
+ * The API returns paginated results; we extract the data array.
  *
  * @param filters - Optional query parameters
  * @returns Array of AuditLogEntry objects
  */
 export async function getAuditLog(
-  filters?: { action?: string; store_id?: string; limit?: number; offset?: number },
+  filters?: { action?: string; storeId?: string; limit?: number; offset?: number },
 ): Promise<AuditLogEntry[]> {
   const params = new URLSearchParams();
   if (filters?.action) {
     params.set('action', filters.action);
   }
-  if (filters?.store_id) {
-    params.set('store_id', filters.store_id);
+  if (filters?.storeId) {
+    params.set('storeId', filters.storeId);
   }
   if (filters?.limit !== undefined) {
     params.set('limit', String(filters.limit));

@@ -114,7 +114,7 @@ function Layout(): React.JSX.Element {
           </div>
           {health && !healthError && (
             <div className="mt-1.5 text-xs text-gray-400">
-              {health.stores.total} store{health.stores.total !== 1 ? 's' : ''} total
+              {Object.values(health.stores).reduce((a, b) => a + b, 0)} store{Object.values(health.stores).reduce((a, b) => a + b, 0) !== 1 ? 's' : ''} total
             </div>
           )}
         </div>

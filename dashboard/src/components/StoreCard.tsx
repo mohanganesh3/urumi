@@ -63,9 +63,9 @@ function StoreCard({ store, onDelete }: StoreCardProps): React.JSX.Element {
    */
   let formattedDate: string;
   try {
-    formattedDate = format(new Date(store.created_at), 'MMM d, yyyy');
+    formattedDate = format(new Date(store.createdAt), 'MMM d, yyyy');
   } catch {
-    formattedDate = store.created_at;
+    formattedDate = store.createdAt;
   }
 
   const typeLabel = STORE_TYPE_LABELS[store.type] ?? store.type;
@@ -116,25 +116,25 @@ function StoreCard({ store, onDelete }: StoreCardProps): React.JSX.Element {
       </div>
 
       {/* Store URL (only when ready) */}
-      {store.store_url && store.status === 'ready' && (
+      {store.storeUrl && store.status === 'ready' && (
         <div className="mt-3">
           <a
-            href={store.store_url}
+            href={store.storeUrl}
             target="_blank"
             rel="noopener noreferrer"
             onClick={handleUrlClick}
             className="inline-flex items-center gap-1 text-sm text-blue-600 hover:text-blue-700 hover:underline"
           >
             <ExternalLink className="h-3.5 w-3.5" />
-            <span className="truncate">{store.store_url}</span>
+            <span className="truncate">{store.storeUrl}</span>
           </a>
         </div>
       )}
 
       {/* Error message preview (when failed) */}
-      {store.error_message && store.status === 'failed' && (
+      {store.errorMessage && store.status === 'failed' && (
         <div className="mt-3 rounded-md bg-red-50 px-3 py-2">
-          <p className="truncate text-xs text-red-600">{store.error_message}</p>
+          <p className="truncate text-xs text-red-600">{store.errorMessage}</p>
         </div>
       )}
 

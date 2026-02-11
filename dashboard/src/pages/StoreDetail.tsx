@@ -245,7 +245,7 @@ function StoreDetail(): React.JSX.Element {
         </div>
 
         {/* Error Message (when failed) */}
-        {store.error_message && store.status === 'failed' && (
+        {store.errorMessage && store.status === 'failed' && (
           <div className="mt-4 rounded-lg border border-red-200 bg-red-50 px-4 py-3">
             <div className="flex items-start gap-2">
               <AlertCircle className="mt-0.5 h-4 w-4 flex-shrink-0 text-red-500" />
@@ -254,7 +254,7 @@ function StoreDetail(): React.JSX.Element {
                   Provisioning Failed
                 </p>
                 <p className="mt-1 text-sm text-red-600">
-                  {store.error_message}
+                  {store.errorMessage}
                 </p>
               </div>
             </div>
@@ -281,29 +281,29 @@ function StoreDetail(): React.JSX.Element {
               <Shield className="h-4 w-4 text-gray-400" />
               <dt className="text-sm text-gray-500">Helm Release</dt>
               <dd className="ml-auto font-mono text-sm text-gray-900">
-                {store.helm_release ?? '-'}
+                {store.helmRelease ?? '-'}
               </dd>
             </div>
             <div className="flex items-center gap-3">
               <Calendar className="h-4 w-4 text-gray-400" />
               <dt className="text-sm text-gray-500">Created</dt>
               <dd className="ml-auto text-sm text-gray-900">
-                {formatDate(store.created_at)}
+                {formatDate(store.createdAt)}
               </dd>
             </div>
             <div className="flex items-center gap-3">
               <Calendar className="h-4 w-4 text-gray-400" />
               <dt className="text-sm text-gray-500">Provisioned</dt>
               <dd className="ml-auto text-sm text-gray-900">
-                {formatDate(store.provisioned_at)}
+                {formatDate(store.provisionedAt)}
               </dd>
             </div>
-            {store.retry_count > 0 && (
+            {store.retryCount > 0 && (
               <div className="flex items-center gap-3">
                 <RotateCcw className="h-4 w-4 text-gray-400" />
                 <dt className="text-sm text-gray-500">Retry Count</dt>
                 <dd className="ml-auto text-sm text-gray-900">
-                  {store.retry_count}
+                  {store.retryCount}
                 </dd>
               </div>
             )}
@@ -315,7 +315,7 @@ function StoreDetail(): React.JSX.Element {
           <h2 className="mb-4 text-base font-semibold text-gray-900">
             Access URLs
           </h2>
-          {store.status === 'ready' && store.store_url ? (
+          {store.status === 'ready' && store.storeUrl ? (
             <dl className="space-y-4">
               <div>
                 <dt className="flex items-center gap-2 text-sm text-gray-500">
@@ -324,17 +324,17 @@ function StoreDetail(): React.JSX.Element {
                 </dt>
                 <dd className="mt-1">
                   <a
-                    href={store.store_url}
+                    href={store.storeUrl}
                     target="_blank"
                     rel="noopener noreferrer"
                     className="inline-flex items-center gap-1.5 text-sm text-blue-600 hover:text-blue-700 hover:underline"
                   >
-                    {store.store_url}
+                    {store.storeUrl}
                     <ExternalLink className="h-3.5 w-3.5" />
                   </a>
                 </dd>
               </div>
-              {store.admin_url && (
+              {store.adminUrl && (
                 <div>
                   <dt className="flex items-center gap-2 text-sm text-gray-500">
                     <Shield className="h-4 w-4" />
@@ -342,12 +342,12 @@ function StoreDetail(): React.JSX.Element {
                   </dt>
                   <dd className="mt-1">
                     <a
-                      href={store.admin_url}
+                      href={store.adminUrl}
                       target="_blank"
                       rel="noopener noreferrer"
                       className="inline-flex items-center gap-1.5 text-sm text-blue-600 hover:text-blue-700 hover:underline"
                     >
-                      {store.admin_url}
+                      {store.adminUrl}
                       <ExternalLink className="h-3.5 w-3.5" />
                     </a>
                   </dd>
