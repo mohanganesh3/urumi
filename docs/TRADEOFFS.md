@@ -407,27 +407,34 @@ Adaptive polling: aggressive during provisioning (user is watching), relaxed whe
 | **Runtime install** (download WooCommerce on container start) | No custom image needed, always latest version | Non-deterministic (network-dependent), slow provisioning (download each time), what if wordpress.org is down? |
 | **Init container** (downloads plugin before WordPress starts) | Separates concerns | Same network dependency issue, adds container to every store |
 
-### Why Custom Image
+### Why Custom Image (Build-Time Download)
+
+The setup job image (`store-woo-setup`) downloads WordPress core and WooCommerce **during Docker build**, not at runtime:
 
 ```dockerfile
-FROM wordpress:6.4-php8.2-apache
+FROM wordpress:cli-2.9-php8.2
 
-# Pre-install WooCommerce plugin (files only — activation requires MySQL)
-RUN apt-get update && apt-get install -y unzip wget \
-    && wget -q https://downloads.wordpress.org/plugin/woocommerce.9.0.0.zip \
-    && unzip -q woocommerce.9.0.0.zip -d /usr/src/wordpress/wp-content/plugins/ \
-    && rm woocommerce.9.0.0.zip \
-    && apt-get remove -y unzip wget && apt-get autoremove -y && rm -rf /var/lib/apt/lists/*
+# Download WordPress core at build time
+RUN wp core download --version=6.4 --path=/opt/wordpress --allow-root
+
+# Download WooCommerce plugin at build time
+RUN curl -fsSL -o /tmp/woocommerce.zip \
+      https://downloads.wordpress.org/plugin/woocommerce.9.5.1.zip \
+    && unzip -q /tmp/woocommerce.zip -d /opt/wordpress/wp-content/plugins/ \
+    && rm /tmp/woocommerce.zip
 ```
+
+> **Implementation note**: Files are stored at `/opt/wordpress`, not `/var/www/html`. The `wordpress:cli` base image declares `VOLUME /var/www/html`, which silently discards any files `COPY`'d there during build. Additionally, `COPY --from=<image>` produces 0-byte file stubs on Docker Desktop for macOS due to a storage driver interaction. Downloading directly via `wp core download` and `curl` avoids both issues.
 
 **Immutable infrastructure principle**: The container image contains everything needed to run. No runtime downloads, no external dependencies during provisioning. If we can build the image, we can provision a store — regardless of network conditions, wordpress.org availability, or CDN caching issues.
 
-**Version locking**: `woocommerce.9.0.0.zip` is explicit. We know exactly what version every store gets. With runtime install, stores provisioned on different days might get different WooCommerce versions, leading to inconsistent behavior.
+**Version locking**: `woocommerce.9.5.1.zip` and WordPress 6.4 are explicit. We know exactly what version every store gets. With runtime install, stores provisioned on different days might get different versions, leading to inconsistent behavior.
 
-**Why we still need the Setup Job**: The custom image has WooCommerce **files** in the plugins directory, but WooCommerce isn't **activated**. WordPress plugin activation requires:
-1. MySQL to be running (activation writes to the database)
-2. WordPress to be installed (tables must exist)
-3. A WP-CLI or HTTP request to activate the plugin
+**Why we still need the Setup Job**: The image has WordPress core and WooCommerce **files**, but WordPress isn't **installed** and WooCommerce isn't **activated**. WordPress setup requires:
+1. MySQL to be running (installation writes to the database)
+2. `wp core install` (creates tables, admin user)
+3. `wp plugin activate woocommerce` (activates the pre-baked plugin)
+4. Sample products and API key generation
 
 This is what the Helm post-install hook (Setup Job) handles.
 
