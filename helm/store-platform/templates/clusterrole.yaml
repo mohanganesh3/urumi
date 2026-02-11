@@ -42,10 +42,11 @@ rules:
   - apiGroups: [""]
     resources: ["secrets", "configmaps"]
     verbs: ["create", "get", "list", "update", "delete"]
-  # Deployment and StatefulSet management (WordPress Deployment, MySQL StatefulSet)
+  # Deployment, StatefulSet, and ReplicaSet management
+  # (WordPress Deployment, MySQL StatefulSet; Helm --atomic needs replicasets to track rollouts)
   - apiGroups: ["apps"]
-    resources: ["deployments", "statefulsets"]
-    verbs: ["create", "get", "list", "update", "delete"]
+    resources: ["deployments", "statefulsets", "replicasets"]
+    verbs: ["create", "get", "list", "update", "delete", "watch"]
   # Job management (Helm post-install hooks for WooCommerce setup)
   - apiGroups: ["batch"]
     resources: ["jobs"]
