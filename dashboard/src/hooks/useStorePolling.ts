@@ -111,8 +111,19 @@ function useStorePolling<T>(
       }
     } catch (err: unknown) {
       if (mountedRef.current) {
-        const fetchError =
-          err instanceof Error ? err : new Error(String(err));
+        let fetchError: Error;
+        if (err instanceof Error) {
+          fetchError = err;
+        } else if (
+          err !== null &&
+          typeof err === 'object' &&
+          'message' in err &&
+          typeof (err as { message: unknown }).message === 'string'
+        ) {
+          fetchError = new Error((err as { message: string }).message);
+        } else {
+          fetchError = new Error(String(err));
+        }
         setError(fetchError);
         setLoading(false);
       }

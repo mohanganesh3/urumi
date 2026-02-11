@@ -35,12 +35,13 @@ export function createRateLimiter(
 
 /**
  * General API rate limiter.
- * Allows 100 requests per 15-minute window per IP address.
+ * Allows 1000 requests per 15-minute window per IP address.
+ * Dashboard polls frequently, so this must be generous.
  * Applied globally to all API routes.
  */
 export const generalLimiter: RateLimitRequestHandler = createRateLimiter(
   15 * 60 * 1000, // 15 minutes
-  100,
+  1000,
   'Too many requests. Please try again later.',
 );
 
