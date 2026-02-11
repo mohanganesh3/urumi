@@ -11,10 +11,10 @@ wordpress:
   resources:
     requests:
       memory: "256Mi"
-      cpu: "250m"
+      cpu: "100m"
     limits:
-      memory: "256Mi"
-      cpu: "250m"
+      memory: "512Mi"
+      cpu: "500m"
   persistence:
     size: "1Gi"
   # Official WordPress image entrypoint needs root for file permission setup
@@ -29,10 +29,10 @@ mysql:
   resources:
     requests:
       memory: "256Mi"
-      cpu: "250m"
+      cpu: "100m"
     limits:
-      memory: "256Mi"
-      cpu: "250m"
+      memory: "512Mi"
+      cpu: "500m"
   persistence:
     size: "1Gi"
   # Official MySQL image entrypoint needs root for data directory setup
@@ -49,7 +49,7 @@ ingress:
   tls:
     enabled: false
 
-# Lower resource quotas for local development
+# Resource quotas for local development (must fit MySQL + WordPress + setup job)
 quota:
-  cpu: "2"
-  memory: "2Gi"
+  cpu: "4"
+  memory: "4Gi"
