@@ -249,6 +249,95 @@ export class StoreRepository {
   }
 
   /**
+   * Finds a non-deleted, non-failed store by name and user ID.
+   * Used for idempotent POST /api/stores — returns the existing store
+   * instead of creating a duplicate.
+   *
+   * @param name - Store name
+   * @param userId - User UUID
+   * @returns The existing store if found, null otherwise
+   */
+  findByNameAndUser(name: string, userId: string): Store | null {
+    const stmt = this.db.prepare(
+      "SELECT * FROM stores WHERE name = ? AND user_id = ? AND status IN ('pending', 'provisioning', 'ready') LIMIT 1",
+    );
+    const row = stmt.get(name, userId) as StoreRow | undefined;
+    return row ? this.mapRowToStore(row) : null;
+  }
+
+  /**
+   * Lists stores with pagination and optional filtering.
+   * Returns both the page of results and the total count.
+   *
+   * @param filters - Optional filter criteria
+   * @param limit - Maximum items per page (default 20)
+   * @param offset - Number of items to skip (default 0)
+   * @returns Object with data array and total count
+   */
+  findAllPaginated(
+    filters?: StoreFilters,
+    limit = 20,
+    offset = 0,
+  ): { data: Store[]; total: number } {
+    const conditions: string[] = [];
+    const params: Record<string, string | number> = {};
+
+    if (filters?.userId) {
+      conditions.push('user_id = @userId');
+      params['userId'] = filters.userId;
+    }
+    if (filters?.status) {
+      conditions.push('status = @status');
+      params['status'] = filters.status;
+    }
+    if (filters?.type) {
+      conditions.push('type = @type');
+      params['type'] = filters.type;
+    }
+
+    // Exclude deleted stores unless explicitly filtering for them
+    if (!filters?.status) {
+      conditions.push("status != 'deleted'");
+    }
+
+    const where =
+      conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
+
+    const countStmt = this.db.prepare(
+      `SELECT COUNT(*) as count FROM stores ${where}`,
+    );
+    const countRow = countStmt.get(params) as { count: number };
+
+    const dataStmt = this.db.prepare(
+      `SELECT * FROM stores ${where} ORDER BY created_at DESC LIMIT @limit OFFSET @offset`,
+    );
+    const rows = dataStmt.all({ ...params, limit, offset }) as StoreRow[];
+
+    return {
+      data: rows.map((row) => this.mapRowToStore(row)),
+      total: countRow.count,
+    };
+  }
+
+  /**
+   * Returns provisioning durations in seconds for completed stores.
+   * Used by the metrics endpoint to compute real histogram data.
+   *
+   * @returns Array of duration values in seconds
+   */
+  getProvisioningDurations(): number[] {
+    const stmt = this.db.prepare(`
+      SELECT
+        (julianday(provisioned_at) - julianday(created_at)) * 86400 as duration_seconds
+      FROM stores
+      WHERE provisioned_at IS NOT NULL
+        AND status IN ('ready', 'deleted', 'deleting')
+    `);
+    const rows = stmt.all() as Array<{ duration_seconds: number }>;
+    return rows.map((r) => r.duration_seconds);
+  }
+
+  /**
    * Counts stores grouped by status.
    * Used for the health check endpoint and metrics.
    *

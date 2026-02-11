@@ -26,9 +26,6 @@ import { logger } from '../middleware/logger.js';
 /** Interval in ms between pod readiness checks during provisioning */
 const POD_POLL_INTERVAL_MS = 5_000;
 
-/** Maximum time to wait for pods to become ready (separate from Helm timeout) */
-const POD_READY_TIMEOUT_MS = 300_000;
-
 /**
  * Orchestrates store provisioning, deletion, and retry operations.
  * This is the core business logic layer that ties together Helm,
@@ -116,8 +113,9 @@ export class ProvisioningService {
         details: JSON.stringify({ namespace, helmRelease }),
       });
 
-      // Step 3: Build Helm values
-      const helmValues = this.buildHelmValues(store, namespace);
+      // Step 3: Build Helm values and resolve values files
+      const helmValues = this.buildHelmValues(store);
+      const valuesFiles = this.getValuesFiles();
 
       // Step 4: Execute helm install
       this.eventRepo.create({
@@ -132,6 +130,7 @@ export class ProvisioningService {
         this.config.HELM_CHART_PATH,
         namespace,
         helmValues,
+        valuesFiles,
       );
 
       if (!installResult.success) {
@@ -188,16 +187,25 @@ export class ProvisioningService {
         'Store provisioning failed',
       );
 
-      // Mark as FAILED with error details
+      // Mark as FAILED with error details and enforce retry cap
+      const newRetryCount = store.retryCount + 1;
+      const isPermanentlyFailed =
+        newRetryCount >= this.config.MAX_PROVISION_RETRIES;
+      const finalErrorMessage = isPermanentlyFailed
+        ? `Permanently failed after ${newRetryCount} attempts: ${errorMessage}`
+        : errorMessage;
+
       this.storeRepo.updateStatus(store.id, 'failed', {
-        errorMessage,
-        retryCount: store.retryCount + 1,
+        errorMessage: finalErrorMessage,
+        retryCount: newRetryCount,
       });
 
       this.eventRepo.create({
         storeId: store.id,
         eventType: 'error',
-        message: `Provisioning failed: ${errorMessage}`,
+        message: isPermanentlyFailed
+          ? `Permanently failed: ${errorMessage}`
+          : `Provisioning failed: ${errorMessage}`,
         source: 'platform',
       });
 
@@ -205,7 +213,11 @@ export class ProvisioningService {
         storeId: store.id,
         userId: store.userId,
         action: 'store.provision.fail',
-        details: JSON.stringify({ error: errorMessage }),
+        details: JSON.stringify({
+          error: errorMessage,
+          retryCount: newRetryCount,
+          permanent: isPermanentlyFailed,
+        }),
       });
     }
   }
@@ -218,7 +230,7 @@ export class ProvisioningService {
    * 1. Update status to DELETING
    * 2. Execute `helm uninstall`
    * 3. Delete the Kubernetes namespace (catches non-Helm resources)
-   * 4. Soft-delete the store in the database
+   * 4. Leave in DELETING state — reconciler confirms namespace is gone before marking DELETED
    *
    * @param store - The store to delete
    */
@@ -272,28 +284,23 @@ export class ProvisioningService {
       // Step 3: Delete namespace (nuclear cleanup, catches everything)
       await this.kubeClient.deleteNamespace(namespace);
 
+      // Note: Store events are intentionally preserved for audit trail.
+      // EventRepository.deleteByStoreId exists but is not called during
+      // deletion. Events remain queryable for historical analysis.
+
       this.eventRepo.create({
         storeId: store.id,
         eventType: 'info',
-        message: `Namespace ${namespace} deletion initiated`,
+        message: `Namespace ${namespace} deletion initiated, awaiting cleanup`,
         source: 'kubernetes',
       });
 
-      // Step 4: Soft-delete in database
-      this.storeRepo.updateStatus(store.id, 'deleted', {
-        deletedAt: new Date().toISOString(),
-      });
-
-      this.auditRepo.log({
-        storeId: store.id,
-        userId: store.userId,
-        action: 'store.delete.complete',
-        details: null,
-      });
-
+      // Namespace deletion is async — the reconciler will confirm
+      // the namespace is actually gone before marking DELETED.
+      // We intentionally leave status as 'deleting' here.
       logger.info(
-        { storeId: store.id },
-        'Store deletion completed',
+        { storeId: store.id, namespace },
+        'Store deletion initiated, reconciler will finalize',
       );
     } catch (error: unknown) {
       const errorMessage =
@@ -350,11 +357,11 @@ export class ProvisioningService {
         details: JSON.stringify({ retryCount: store.retryCount + 1 }),
       });
 
-      // Build Helm values
-      const helmValues = this.buildHelmValues(store, namespace);
+      // Build Helm values and resolve values files
+      const helmValues = this.buildHelmValues(store);
+      const valuesFiles = this.getValuesFiles();
 
-      // Use helm upgrade (idempotent — works whether release exists or not)
-      // TODO: Check if release exists first; if not, use install instead
+      // Check if release exists to decide between install and upgrade
       const helmStatus = await this.helmExecutor.status(
         helmRelease,
         namespace,
@@ -368,6 +375,7 @@ export class ProvisioningService {
           this.config.HELM_CHART_PATH,
           namespace,
           helmValues,
+          valuesFiles,
         );
       } else {
         // Release exists (possibly failed) — upgrade it
@@ -376,6 +384,7 @@ export class ProvisioningService {
           this.config.HELM_CHART_PATH,
           namespace,
           helmValues,
+          valuesFiles,
         );
       }
 
@@ -435,24 +444,38 @@ export class ProvisioningService {
 
   /**
    * Builds the Helm --set values for a store provisioning operation.
+   * Environment-specific values (storageClass, resources, etc.) are loaded
+   * from values files via getValuesFiles() rather than --set overrides.
    *
    * @param store - Store entity
-   * @param namespace - Target Kubernetes namespace
    * @returns Key-value map of Helm values
    */
-  private buildHelmValues(
-    store: Store,
-    _namespace: string,
-  ): Record<string, string> {
+  private buildHelmValues(store: Store): Record<string, string> {
     return {
       storeId: store.id,
       storeName: store.name,
       userId: store.userId,
       'global.domain': this.config.CLUSTER_DOMAIN,
-      // TODO: Add environment-specific values (storageClass, resources, etc.)
-      // These will come from the Helm values-local.yaml / values-prod.yaml
-      // and are not needed as --set overrides for environment-agnostic fields.
     };
+  }
+
+  /**
+   * Returns the list of Helm values files for the current environment.
+   * Base values.yaml is always included, plus the environment-specific file.
+   *
+   * @returns Array of paths to values files
+   */
+  private getValuesFiles(): string[] {
+    const basePath = this.config.HELM_CHART_PATH;
+    const files = [`${basePath}/values.yaml`];
+
+    if (this.config.NODE_ENV === 'production') {
+      files.push(`${basePath}/values-prod.yaml`);
+    } else {
+      files.push(`${basePath}/values-local.yaml`);
+    }
+
+    return files;
   }
 
   /**
@@ -461,15 +484,16 @@ export class ProvisioningService {
    *
    * @param storeId - Store UUID (for event logging)
    * @param namespace - Kubernetes namespace to monitor
-   * @throws If pods do not become ready within POD_READY_TIMEOUT_MS
+   * @throws If pods do not become ready within PROVISIONING_TIMEOUT_MS
    */
   private async waitForPodsReady(
     storeId: string,
     namespace: string,
   ): Promise<void> {
     const startTime = Date.now();
+    const timeoutMs = this.config.PROVISIONING_TIMEOUT_MS;
 
-    while (Date.now() - startTime < POD_READY_TIMEOUT_MS) {
+    while (Date.now() - startTime < timeoutMs) {
       const pods = await this.kubeClient.getPodStatus(namespace);
 
       if (pods.length === 0) {
@@ -516,7 +540,7 @@ export class ProvisioningService {
     }
 
     throw new Error(
-      `Pods in namespace ${namespace} did not become ready within ${POD_READY_TIMEOUT_MS / 1000}s`,
+      `Pods in namespace ${namespace} did not become ready within ${timeoutMs / 1000}s`,
     );
   }
 

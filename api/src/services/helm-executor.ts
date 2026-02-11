@@ -79,6 +79,7 @@ export class HelmExecutor {
    * @param chart - Path to the Helm chart directory
    * @param namespace - Kubernetes namespace for the release
    * @param setValues - Key-value pairs to pass via --set flags
+   * @param valuesFiles - Optional paths to Helm values files (applied in order before --set)
    * @returns HelmResult with stdout, stderr, and exit code
    */
   async install(
@@ -86,6 +87,7 @@ export class HelmExecutor {
     chart: string,
     namespace: string,
     setValues: Record<string, string>,
+    valuesFiles?: string[],
   ): Promise<HelmResult> {
     const args = [
       'install',
@@ -99,6 +101,13 @@ export class HelmExecutor {
       '--timeout',
       `${Math.floor(this.timeoutMs / 1000)}s`,
     ];
+
+    // Add --values flags for each values file (applied before --set overrides)
+    if (valuesFiles) {
+      for (const file of valuesFiles) {
+        args.push('--values', file);
+      }
+    }
 
     // Add --set flags for each value
     for (const [key, value] of Object.entries(setValues)) {
@@ -122,6 +131,7 @@ export class HelmExecutor {
    * @param chart - Path to the Helm chart directory
    * @param namespace - Kubernetes namespace
    * @param setValues - Key-value pairs to pass via --set flags
+   * @param valuesFiles - Optional paths to Helm values files (applied in order before --set)
    * @returns HelmResult with stdout, stderr, and exit code
    */
   async upgrade(
@@ -129,6 +139,7 @@ export class HelmExecutor {
     chart: string,
     namespace: string,
     setValues: Record<string, string>,
+    valuesFiles?: string[],
   ): Promise<HelmResult> {
     const args = [
       'upgrade',
@@ -137,9 +148,17 @@ export class HelmExecutor {
       '--namespace',
       namespace,
       '--wait',
+      '--atomic',
       '--timeout',
       `${Math.floor(this.timeoutMs / 1000)}s`,
     ];
+
+    // Add --values flags for each values file (applied before --set overrides)
+    if (valuesFiles) {
+      for (const file of valuesFiles) {
+        args.push('--values', file);
+      }
+    }
 
     for (const [key, value] of Object.entries(setValues)) {
       args.push('--set', `${key}=${value}`);

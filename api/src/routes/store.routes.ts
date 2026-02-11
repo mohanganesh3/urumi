@@ -16,6 +16,7 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { v4 as uuidv4 } from 'uuid';
+import { config } from '../config.js';
 import { validateBody } from '../middleware/validation.js';
 import { provisionLimiter } from '../middleware/rate-limiter.js';
 import { AppError } from '../middleware/error-handler.js';
@@ -79,6 +80,13 @@ export function createStoreRoutes(
         // Ensure user exists
         userRepo.findOrCreate(userId, `${userId}@localhost`);
 
+        // Idempotency: if a non-deleted store with same name+user exists, return it
+        const existing = storeRepo.findByNameAndUser(name, userId);
+        if (existing) {
+          res.status(200).json({ data: existing });
+          return;
+        }
+
         // Check per-user quota
         const quota = userRepo.getQuota(userId);
         if (quota.currentStores >= quota.maxStores) {
@@ -139,8 +147,8 @@ export function createStoreRoutes(
 
   /**
    * GET /api/stores
-   * Lists all stores with optional filters.
-   * Query params: userId, status, type
+   * Lists stores with pagination and optional filters.
+   * Query params: userId, status, type, page (default 1), limit (default 20, max 100)
    */
   router.get('/', (req, res, next) => {
     try {
@@ -160,8 +168,24 @@ export function createStoreRoutes(
         filters.type = req.query['type'] as StoreType;
       }
 
-      const stores = storeRepo.findAll(filters);
-      res.json({ data: stores });
+      const page = Math.max(
+        1,
+        parseInt((req.query['page'] as string) ?? '1', 10) || 1,
+      );
+      const limit = Math.min(
+        100,
+        Math.max(1, parseInt((req.query['limit'] as string) ?? '20', 10) || 20),
+      );
+      const offset = (page - 1) * limit;
+
+      const result = storeRepo.findAllPaginated(filters, limit, offset);
+
+      res.json({
+        data: result.data,
+        total: result.total,
+        page,
+        limit,
+      });
     } catch (error) {
       next(error);
     }
@@ -233,6 +257,14 @@ export function createStoreRoutes(
         if (store.status !== 'failed') {
           throw new AppError(
             `Cannot retry store with status "${store.status}". Only failed stores can be retried.`,
+            409,
+          );
+        }
+
+        // Enforce maximum retry attempts
+        if (store.retryCount >= config.MAX_PROVISION_RETRIES) {
+          throw new AppError(
+            `Store has permanently failed after ${store.retryCount} attempts. Maximum retries (${config.MAX_PROVISION_RETRIES}) exceeded.`,
             409,
           );
         }

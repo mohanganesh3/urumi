@@ -18,6 +18,18 @@ import type { StoreStatus } from '../types/store.js';
 /** Timestamp when the API process started */
 const startTime = Date.now();
 
+/** Cached cluster connectivity data to avoid K8s API calls on every probe */
+interface ClusterCache {
+  clusterConnected: boolean;
+  clusterVersion: string | undefined;
+  cachedAt: number;
+}
+
+/** TTL for cluster connectivity cache (10 seconds) */
+const CLUSTER_CACHE_TTL_MS = 10_000;
+
+let clusterCache: ClusterCache | null = null;
+
 /**
  * Creates and returns the health routes Router.
  *
@@ -39,11 +51,21 @@ export function createHealthRoutes(
    */
   router.get('/', async (_req, res, next) => {
     try {
-      // Check cluster connectivity (cached result for 10s would be ideal)
-      const clusterConnected = await kubeClient.isClusterConnected();
-      const clusterVersion = clusterConnected
-        ? await kubeClient.getClusterVersion()
-        : undefined;
+      // Use cached cluster connectivity to avoid K8s API calls on every probe
+      let clusterConnected: boolean;
+      let clusterVersion: string | undefined;
+
+      const now = Date.now();
+      if (clusterCache && now - clusterCache.cachedAt < CLUSTER_CACHE_TTL_MS) {
+        clusterConnected = clusterCache.clusterConnected;
+        clusterVersion = clusterCache.clusterVersion;
+      } else {
+        clusterConnected = await kubeClient.isClusterConnected();
+        clusterVersion = clusterConnected
+          ? await kubeClient.getClusterVersion()
+          : undefined;
+        clusterCache = { clusterConnected, clusterVersion, cachedAt: now };
+      }
 
       // Get store counts by status
       const statusCounts = storeRepo.countByStatus();

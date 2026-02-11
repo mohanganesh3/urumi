@@ -74,6 +74,8 @@ async function main(): Promise<void> {
     kubeClient,
     provisioningService,
     eventRepo,
+    auditRepo,
+    config,
     logger,
   );
 

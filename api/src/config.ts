@@ -40,6 +40,12 @@ export interface AppConfig {
 
   /** Interval in milliseconds between reconciliation loop ticks */
   readonly RECONCILIATION_INTERVAL_MS: number;
+
+  /** Allowed CORS origin (default '*' for development) */
+  readonly CORS_ORIGIN: string;
+
+  /** Maximum provisioning retry attempts before permanently failing a store */
+  readonly MAX_PROVISION_RETRIES: number;
 }
 
 /**
@@ -83,4 +89,6 @@ export const config: AppConfig = Object.freeze({
   MAX_STORES_PER_USER: envInt('MAX_STORES_PER_USER', 3),
   PROVISIONING_TIMEOUT_MS: envInt('PROVISIONING_TIMEOUT_MS', 600_000),
   RECONCILIATION_INTERVAL_MS: envInt('RECONCILIATION_INTERVAL_MS', 30_000),
+  CORS_ORIGIN: env('CORS_ORIGIN', '*'),
+  MAX_PROVISION_RETRIES: envInt('MAX_PROVISION_RETRIES', 3),
 });

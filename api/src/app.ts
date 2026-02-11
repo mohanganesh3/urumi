@@ -18,6 +18,7 @@
 import express from 'express';
 import helmet from 'helmet';
 import cors from 'cors';
+import { config } from './config.js';
 import { httpLogger } from './middleware/logger.js';
 import { generalLimiter } from './middleware/rate-limiter.js';
 import { errorHandler } from './middleware/error-handler.js';
@@ -63,7 +64,7 @@ export function createApp(deps: AppDependencies): express.Application {
   // Enable CORS for dashboard (running on a different port in dev)
   app.use(
     cors({
-      origin: process.env['CORS_ORIGIN'] ?? '*',
+      origin: config.CORS_ORIGIN,
       methods: ['GET', 'POST', 'DELETE', 'OPTIONS'],
       allowedHeaders: ['Content-Type', 'X-User-Id'],
     }),
@@ -116,6 +117,17 @@ export function createApp(deps: AppDependencies): express.Application {
     '/api/metrics',
     createMetricsRoutes(deps.storeRepo, deps.auditRepo),
   );
+
+  // ---------------------------------------------------------------------------
+  // 404 catch-all — unknown routes return JSON, not Express's default HTML
+  // ---------------------------------------------------------------------------
+
+  app.use((_req, res) => {
+    res.status(404).json({
+      error: 'Not found',
+      details: 'The requested endpoint does not exist',
+    });
+  });
 
   // ---------------------------------------------------------------------------
   // Error handling (must be last middleware)

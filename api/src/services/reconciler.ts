@@ -15,9 +15,11 @@
 
 import type { StoreRepository } from '../repositories/store.repository.js';
 import type { EventRepository } from '../repositories/event.repository.js';
+import type { AuditRepository } from '../repositories/audit.repository.js';
 import type { HelmExecutor } from './helm-executor.js';
 import type { KubernetesClient } from './kubernetes-client.js';
 import type { ProvisioningService } from './provisioning.service.js';
+import type { AppConfig } from '../config.js';
 import type { Logger } from 'pino';
 
 /**
@@ -30,6 +32,8 @@ export class Reconciler {
   private readonly kubeClient: KubernetesClient;
   private readonly provisioningService: ProvisioningService;
   private readonly eventRepo: EventRepository;
+  private readonly auditRepo: AuditRepository;
+  private readonly config: AppConfig;
   private readonly logger: Logger;
   private intervalHandle: ReturnType<typeof setInterval> | null = null;
   private isRunning = false;
@@ -42,6 +46,8 @@ export class Reconciler {
    * @param kubeClient - Kubernetes client for namespace/pod checks
    * @param provisioningService - Provisioning service for corrective actions
    * @param eventRepo - Event repository for logging reconciliation events
+   * @param auditRepo - Audit repository for logging completed deletions
+   * @param config - Application configuration
    * @param logger - Pino logger instance
    */
   constructor(
@@ -50,6 +56,8 @@ export class Reconciler {
     kubeClient: KubernetesClient,
     provisioningService: ProvisioningService,
     eventRepo: EventRepository,
+    auditRepo: AuditRepository,
+    config: AppConfig,
     logger: Logger,
   ) {
     this.storeRepo = storeRepo;
@@ -57,6 +65,8 @@ export class Reconciler {
     this.kubeClient = kubeClient;
     this.provisioningService = provisioningService;
     this.eventRepo = eventRepo;
+    this.auditRepo = auditRepo;
+    this.config = config;
     this.logger = logger;
   }
 
@@ -137,9 +147,9 @@ export class Reconciler {
    *    - DB=pending, no Helm release -> trigger provisioning
    *    - DB=provisioning, Helm=deployed, pods=ready -> update DB to READY
    *    - DB=provisioning, Helm=failed -> update DB to FAILED
-   *    - DB=provisioning, no Helm release -> retry helm install
+   *    - DB=provisioning, no Helm release -> retry helm install (with retry cap)
    *    - DB=deleting, namespace exists -> retry namespace deletion
-   *    - DB=deleting, namespace gone -> update DB to DELETED
+   *    - DB=deleting, namespace gone -> update DB to DELETED with audit log
    *    - DB=ready, pods unhealthy -> log warning (don't change status)
    */
   private async reconcile(): Promise<void> {
@@ -211,7 +221,7 @@ export class Reconciler {
 
           if (allReady) {
             // Everything is ready — update DB to READY
-            const storeUrl = `http://store-${store.id}.${this.getClusterDomain()}`;
+            const storeUrl = `http://store-${store.id}.${this.config.CLUSTER_DOMAIN}`;
             const adminUrl = `${storeUrl}/wp-admin`;
 
             this.storeRepo.updateStatus(store.id, 'ready', {
@@ -254,12 +264,31 @@ export class Reconciler {
           );
         } else if (helmStatus === 'unknown') {
           // No Helm release exists — might have been interrupted before install
-          // Re-trigger provisioning
-          this.logger.info(
-            { storeId: store.id },
-            'No Helm release found for provisioning store, re-triggering',
-          );
-          void this.provisioningService.provisionStore(store);
+          // Check retry cap before re-triggering
+          if (store.retryCount >= this.config.MAX_PROVISION_RETRIES) {
+            this.storeRepo.updateStatus(store.id, 'failed', {
+              errorMessage: `Permanently failed: no Helm release found after ${store.retryCount} attempts`,
+              retryCount: store.retryCount,
+            });
+
+            this.eventRepo.create({
+              storeId: store.id,
+              eventType: 'error',
+              message: `Permanently failed: exceeded ${this.config.MAX_PROVISION_RETRIES} retry attempts`,
+              source: 'platform',
+            });
+
+            this.logger.warn(
+              { storeId: store.id, retryCount: store.retryCount },
+              'Store exceeded max retries, marking permanently failed',
+            );
+          } else {
+            this.logger.info(
+              { storeId: store.id },
+              'No Helm release found for provisioning store, re-triggering',
+            );
+            void this.provisioningService.provisionStore(store);
+          }
         }
         // else: pending-install, pending-upgrade — still in progress, wait
         break;
@@ -283,6 +312,14 @@ export class Reconciler {
             source: 'platform',
           });
 
+          // Audit log for completed deletion
+          this.auditRepo.log({
+            storeId: store.id,
+            userId: store.userId,
+            action: 'store.delete.complete',
+            details: JSON.stringify({ namespace, confirmedBy: 'reconciler' }),
+          });
+
           this.logger.info(
             { storeId: store.id },
             'Reconciler marked store as DELETED',
@@ -302,15 +339,5 @@ export class Reconciler {
         // No action needed for ready, failed, deleted states in reconciliation
         break;
     }
-  }
-
-  /**
-   * Gets the cluster domain from environment.
-   * TODO: Inject this via constructor config instead of process.env
-   *
-   * @returns The cluster domain string
-   */
-  private getClusterDomain(): string {
-    return process.env['CLUSTER_DOMAIN'] ?? '127.0.0.1.nip.io';
   }
 }

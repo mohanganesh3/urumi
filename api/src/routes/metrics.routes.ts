@@ -14,28 +14,8 @@ import { Router } from 'express';
 import type { StoreRepository } from '../repositories/store.repository.js';
 import type { AuditRepository } from '../repositories/audit.repository.js';
 
-/**
- * In-memory counters for operations.
- * These are reset on process restart — for production, use a proper
- * Prometheus client library (prom-client).
- */
-const operationCounts: Record<string, number> = {
-  create: 0,
-  delete: 0,
-  retry: 0,
-};
-
-/**
- * Records a store operation for metrics tracking.
- * Called by route handlers when operations occur.
- *
- * @param operation - Operation type (create, delete, retry)
- */
-export function recordOperation(
-  operation: 'create' | 'delete' | 'retry',
-): void {
-  operationCounts[operation] = (operationCounts[operation] ?? 0) + 1;
-}
+/** Histogram bucket boundaries in seconds */
+const HISTOGRAM_BUCKETS = [60, 120, 300, 600];
 
 /**
  * Creates and returns the metrics routes Router.
@@ -87,34 +67,34 @@ export function createMetricsRoutes(
       lines.push('');
 
       // store_provisioning_duration_seconds histogram
-      // TODO: Implement actual histogram tracking. For now, output placeholder
-      // structure. A proper implementation would use prom-client's Histogram.
+      // Computed from actual provisioning durations stored in the database
+      const durations = storeRepo.getProvisioningDurations();
+
+      // Compute cumulative bucket counts
+      const bucketCounts = HISTOGRAM_BUCKETS.map(
+        (boundary) => durations.filter((d) => d <= boundary).length,
+      );
+      const sum = durations.reduce((a, b) => a + b, 0);
+
       lines.push(
         '# HELP store_provisioning_duration_seconds Time to provision a store',
       );
       lines.push(
         '# TYPE store_provisioning_duration_seconds histogram',
       );
+      for (let i = 0; i < HISTOGRAM_BUCKETS.length; i++) {
+        lines.push(
+          `store_provisioning_duration_seconds_bucket{le="${HISTOGRAM_BUCKETS[i]}"} ${bucketCounts[i]}`,
+        );
+      }
       lines.push(
-        'store_provisioning_duration_seconds_bucket{type="woocommerce",le="60"} 0',
+        `store_provisioning_duration_seconds_bucket{le="+Inf"} ${durations.length}`,
       );
       lines.push(
-        'store_provisioning_duration_seconds_bucket{type="woocommerce",le="120"} 0',
+        `store_provisioning_duration_seconds_sum ${sum}`,
       );
       lines.push(
-        'store_provisioning_duration_seconds_bucket{type="woocommerce",le="300"} 0',
-      );
-      lines.push(
-        'store_provisioning_duration_seconds_bucket{type="woocommerce",le="600"} 0',
-      );
-      lines.push(
-        'store_provisioning_duration_seconds_bucket{type="woocommerce",le="+Inf"} 0',
-      );
-      lines.push(
-        'store_provisioning_duration_seconds_sum{type="woocommerce"} 0',
-      );
-      lines.push(
-        'store_provisioning_duration_seconds_count{type="woocommerce"} 0',
+        `store_provisioning_duration_seconds_count ${durations.length}`,
       );
 
       res.set('Content-Type', 'text/plain; version=0.0.4; charset=utf-8');

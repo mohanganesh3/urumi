@@ -9,6 +9,7 @@
 
 import type { Request, Response, NextFunction } from 'express';
 import { logger } from './logger.js';
+import { config } from '../config.js';
 
 /**
  * Application-level error with HTTP status code.
@@ -75,6 +76,6 @@ export function errorHandler(
   res.status(500).json({
     error: 'Internal server error',
     details:
-      process.env['NODE_ENV'] === 'development' ? err.message : undefined,
+      config.NODE_ENV === 'development' ? err.message : undefined,
   });
 }
