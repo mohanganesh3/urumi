@@ -51,15 +51,26 @@ export function createAuditRoutes(
         filters.action = req.query['action'];
       }
 
-      const page = Math.max(
-        1,
-        parseInt((req.query['page'] as string) ?? '1', 10),
-      );
+      const parsedLimit = parseInt((req.query['limit'] as string) ?? '50', 10);
       const limit = Math.min(
         200,
-        Math.max(1, parseInt((req.query['limit'] as string) ?? '50', 10)),
+        Math.max(1, Number.isNaN(parsedLimit) ? 50 : parsedLimit),
       );
-      const offset = (page - 1) * limit;
+
+      const hasPage = typeof req.query['page'] === 'string';
+      const parsedPage = parseInt((req.query['page'] as string) ?? '1', 10);
+      const parsedOffset = parseInt((req.query['offset'] as string) ?? '', 10);
+      const offsetFromQuery = Number.isNaN(parsedOffset)
+        ? null
+        : Math.max(0, parsedOffset);
+
+      const page = hasPage
+        ? Math.max(1, Number.isNaN(parsedPage) ? 1 : parsedPage)
+        : offsetFromQuery !== null
+          ? Math.floor(offsetFromQuery / limit) + 1
+          : 1;
+
+      const offset = offsetFromQuery ?? (page - 1) * limit;
 
       const entries = auditRepo.findAll(filters, limit, offset);
       const total = auditRepo.count(filters);

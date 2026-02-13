@@ -26,6 +26,9 @@ export interface AppConfig {
   /** Path to the WooCommerce Helm chart directory */
   readonly HELM_CHART_PATH: string;
 
+  /** Path to the MedusaJS Helm chart directory */
+  readonly HELM_CHART_MEDUSA_PATH: string;
+
   /** Kubernetes context to use (empty = current context) */
   readonly KUBE_CONTEXT: string;
 
@@ -84,6 +87,7 @@ export const config: AppConfig = Object.freeze({
   LOG_LEVEL: env('LOG_LEVEL', 'info'),
   DB_PATH: env('DB_PATH', './data/platform.sqlite'),
   HELM_CHART_PATH: env('HELM_CHART_PATH', '/charts/store-woocommerce'),
+  HELM_CHART_MEDUSA_PATH: env('HELM_CHART_MEDUSA_PATH', '/charts/store-medusa'),
   KUBE_CONTEXT: env('KUBE_CONTEXT', ''),
   CLUSTER_DOMAIN: env('CLUSTER_DOMAIN', '127.0.0.1.nip.io'),
   MAX_STORES_PER_USER: envInt('MAX_STORES_PER_USER', 3),

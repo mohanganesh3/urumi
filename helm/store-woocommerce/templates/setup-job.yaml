@@ -20,11 +20,11 @@ metadata:
     app: woo-setup
     app.kubernetes.io/component: setup
   annotations:
-    # Helm hook configuration
-    "helm.sh/hook": post-install
+    # Helm hook configuration — runs on both fresh install and retry (upgrade)
+    "helm.sh/hook": post-install,post-upgrade
     "helm.sh/hook-weight": "5"
     # Delete the job pod after successful completion to avoid cluttering the namespace
-    "helm.sh/hook-delete-policy": hook-succeeded
+    "helm.sh/hook-delete-policy": hook-succeeded,before-hook-creation
 spec:
   activeDeadlineSeconds: {{ .Values.setup.timeoutSeconds }}
   backoffLimit: 3
@@ -87,11 +87,18 @@ spec:
               value: "wordpress-service"
             - name: SAMPLE_PRODUCTS
               value: {{ .Values.setup.sampleProducts | quote }}
+            - name: WP_CONTENT_SHARED
+              value: {{ .Values.wordpress.persistence.enabled | quote }}
+          {{- if .Values.wordpress.persistence.enabled }}
+          volumeMounts:
+            - name: wordpress-data
+              mountPath: /shared/wp-content
+          {{- end }}
           command:
             - /bin/sh
             - -c
             - |
-              set -e
+              set -eu
               echo "=== WooCommerce Setup Job Started ==="
               echo "Store: ${STORE_NAME} (${STORE_URL})"
 
@@ -126,17 +133,30 @@ spec:
                 --force \
                 --allow-root
 
-              # Step 3: Install WordPress core
-              echo "--- Installing WordPress core ---"
-              wp core install \
-                --url="${STORE_URL}" \
-                --title="${STORE_NAME}" \
-                --admin_user="${WP_ADMIN_USER}" \
-                --admin_password="${WP_ADMIN_PASSWORD}" \
-                --admin_email="${WP_ADMIN_EMAIL}" \
-                --path=/opt/wordpress \
-                --skip-email \
-                --allow-root
+              # Step 3: Install WordPress core (idempotent for retries)
+              echo "--- Ensuring WordPress core is installed ---"
+              if wp core is-installed --path=/opt/wordpress --allow-root; then
+                echo "WordPress is already installed (idempotent retry)"
+              else
+                wp core install \
+                  --url="${STORE_URL}" \
+                  --title="${STORE_NAME}" \
+                  --admin_user="${WP_ADMIN_USER}" \
+                  --admin_password="${WP_ADMIN_PASSWORD}" \
+                  --admin_email="${WP_ADMIN_EMAIL}" \
+                  --path=/opt/wordpress \
+                  --skip-email \
+                  --allow-root
+              fi
+
+              # Media imports must write to the same wp-content volume used by the
+              # WordPress pod; otherwise thumbnails point to files that do not exist.
+              if [ "${WP_CONTENT_SHARED}" = "true" ]; then
+                echo "--- Linking uploads to shared wp-content volume ---"
+                mkdir -p /shared/wp-content/uploads
+                rm -rf /opt/wordpress/wp-content/uploads
+                ln -sfn /shared/wp-content/uploads /opt/wordpress/wp-content/uploads
+              fi
 
               # Step 4: Set permalink structure for clean URLs
               echo "--- Setting permalink structure ---"
@@ -150,38 +170,138 @@ spec:
                 --path=/opt/wordpress \
                 --allow-root
 
+              # Verify WooCommerce is truly active (hard fail if not).
+              # This catches version incompatibility issues early.
+              if ! wp plugin is-active woocommerce --path=/opt/wordpress --allow-root; then
+                echo "ERROR: WooCommerce plugin is not active after activation attempt"
+                wp plugin status woocommerce --path=/opt/wordpress --allow-root || true
+                exit 1
+              fi
+
+              # Verify WooCommerce classes are loaded by WordPress bootstrap.
+              if [ "$(wp eval 'echo class_exists("WooCommerce") ? "yes" : "no";' --path=/opt/wordpress --allow-root)" != "yes" ]; then
+                echo "ERROR: WooCommerce classes are not loaded"
+                exit 1
+              fi
+
+              set_product_image_if_missing() {
+                PRODUCT_ID="$1"
+                PRODUCT_NAME="$2"
+                IMAGE_PATH="$3"
+
+                if [ "${WP_CONTENT_SHARED}" != "true" ]; then
+                  echo "Skipping image import for ${PRODUCT_NAME} (wordpress.persistence.enabled=false)"
+                  return 0
+                fi
+
+                if [ ! -f "${IMAGE_PATH}" ]; then
+                  echo "WARN: Image file not found for ${PRODUCT_NAME}: ${IMAGE_PATH}"
+                  return 0
+                fi
+
+                THUMBNAIL_ID="$(wp post meta get "${PRODUCT_ID}" _thumbnail_id \
+                  --path=/opt/wordpress \
+                  --allow-root 2>/dev/null || true)"
+
+                if [ -n "${THUMBNAIL_ID}" ] && [ "${THUMBNAIL_ID}" != "0" ]; then
+                  echo "Product already has image: ${PRODUCT_NAME} (attachment=${THUMBNAIL_ID})"
+                  return 0
+                fi
+
+                ATTACHMENT_ID="$(wp media import "${IMAGE_PATH}" \
+                  --title="${PRODUCT_NAME}" \
+                  --porcelain \
+                  --path=/opt/wordpress \
+                  --allow-root 2>/dev/null || true)"
+
+                if [ -z "${ATTACHMENT_ID}" ]; then
+                  echo "WARN: Failed to import image for ${PRODUCT_NAME}"
+                  return 0
+                fi
+
+                wp post meta update "${PRODUCT_ID}" _thumbnail_id "${ATTACHMENT_ID}" \
+                  --path=/opt/wordpress \
+                  --allow-root >/dev/null
+
+                echo "Attached image to ${PRODUCT_NAME} (product=${PRODUCT_ID}, attachment=${ATTACHMENT_ID})"
+              }
+
+              create_product_if_missing() {
+                PRODUCT_SLUG="$1"
+                PRODUCT_NAME="$2"
+                PRODUCT_PRICE="$3"
+                PRODUCT_DESC="$4"
+                PRODUCT_SHORT_DESC="$5"
+                PRODUCT_IMAGE_PATH="$6"
+
+                PRODUCT_ID="$(wp post list \
+                  --post_type=product \
+                  --name="${PRODUCT_SLUG}" \
+                  --field=ID \
+                  --format=ids \
+                  --path=/opt/wordpress \
+                  --allow-root | awk '{print $1}')"
+
+                if [ -n "${PRODUCT_ID}" ]; then
+                  echo "Product already exists: ${PRODUCT_NAME} (id=${PRODUCT_ID})"
+                else
+                  wp wc product create \
+                    --name="${PRODUCT_NAME}" \
+                    --slug="${PRODUCT_SLUG}" \
+                    --type=simple \
+                    --status=publish \
+                    --regular_price="${PRODUCT_PRICE}" \
+                    --description="${PRODUCT_DESC}" \
+                    --short_description="${PRODUCT_SHORT_DESC}" \
+                    --user="${WP_ADMIN_USER}" \
+                    --path=/opt/wordpress \
+                    --allow-root
+
+                  PRODUCT_ID="$(wp post list \
+                    --post_type=product \
+                    --name="${PRODUCT_SLUG}" \
+                    --field=ID \
+                    --format=ids \
+                    --path=/opt/wordpress \
+                    --allow-root | awk '{print $1}')"
+
+                  if [ -z "${PRODUCT_ID}" ]; then
+                    echo "ERROR: Failed to resolve product ID after creation: ${PRODUCT_NAME}"
+                    exit 1
+                  fi
+
+                  echo "Created product: ${PRODUCT_NAME} (id=${PRODUCT_ID})"
+                fi
+
+                set_product_image_if_missing "${PRODUCT_ID}" "${PRODUCT_NAME}" "${PRODUCT_IMAGE_PATH}"
+              }
+
               # Step 6: Create sample products (if enabled)
               if [ "${SAMPLE_PRODUCTS}" = "true" ]; then
                 echo "--- Creating sample products ---"
-                wp wc product create \
-                  --name="Classic T-Shirt" \
-                  --type=simple \
-                  --regular_price="29.99" \
-                  --description="A comfortable cotton t-shirt" \
-                  --short_description="Classic cotton tee" \
-                  --user="${WP_ADMIN_USER}" \
-                  --path=/opt/wordpress \
-                  --allow-root || true
+                create_product_if_missing \
+                  "classic-t-shirt" \
+                  "Classic T-Shirt" \
+                  "29.99" \
+                  "A comfortable cotton t-shirt" \
+                  "Classic cotton tee" \
+                  "/opt/setup-assets/classic-tshirt.jpg"
 
-                wp wc product create \
-                  --name="Running Shoes" \
-                  --type=simple \
-                  --regular_price="89.99" \
-                  --description="Lightweight running shoes for everyday use" \
-                  --short_description="Lightweight runners" \
-                  --user="${WP_ADMIN_USER}" \
-                  --path=/opt/wordpress \
-                  --allow-root || true
+                create_product_if_missing \
+                  "running-shoes" \
+                  "Running Shoes" \
+                  "89.99" \
+                  "Lightweight running shoes for everyday use" \
+                  "Lightweight runners" \
+                  "/opt/setup-assets/running-shoes.jpg"
 
-                wp wc product create \
-                  --name="Wireless Headphones" \
-                  --type=simple \
-                  --regular_price="49.99" \
-                  --description="Bluetooth wireless headphones with noise cancellation" \
-                  --short_description="Wireless BT headphones" \
-                  --user="${WP_ADMIN_USER}" \
-                  --path=/opt/wordpress \
-                  --allow-root || true
+                create_product_if_missing \
+                  "wireless-headphones" \
+                  "Wireless Headphones" \
+                  "49.99" \
+                  "Bluetooth wireless headphones with noise cancellation" \
+                  "Wireless BT headphones" \
+                  "/opt/setup-assets/wireless-headphones.jpg"
               fi
 
               # Step 7: Enable Cash on Delivery payment method
@@ -190,17 +310,40 @@ spec:
                 --enabled=true \
                 --user="${WP_ADMIN_USER}" \
                 --path=/opt/wordpress \
-                --allow-root || true
+                --allow-root
 
               # Step 8: Generate WooCommerce REST API consumer keys
-              echo "--- Generating WooCommerce API keys ---"
-              wp wc customer_key create \
-                --user="${WP_ADMIN_USER}" \
-                --description="Platform API Key" \
-                --permissions=read_write \
+              echo "--- Ensuring WooCommerce API keys exist ---"
+              EXISTING_KEYS="$(wp db query \
+                "SELECT COUNT(*) FROM wp_woocommerce_api_keys;" \
+                --skip-column-names \
                 --path=/opt/wordpress \
-                --allow-root || true
+                --allow-root 2>/dev/null || echo 0)"
+
+              if [ "${EXISTING_KEYS}" -gt 0 ] 2>/dev/null; then
+                echo "WooCommerce API keys already exist (${EXISTING_KEYS})"
+              else
+                # Some WooCommerce/WP-CLI combinations do not expose the
+                # `wc customer_key` subcommand. Treat API key generation as
+                # best-effort so provisioning still succeeds.
+                if wp wc customer_key create \
+                  --user="${WP_ADMIN_USER}" \
+                  --description="Platform API Key" \
+                  --permissions=read_write \
+                  --path=/opt/wordpress \
+                  --allow-root; then
+                  echo "WooCommerce API key created"
+                else
+                  echo "WARN: Unable to create WooCommerce API key with WP-CLI; continuing without pre-generated keys"
+                fi
+              fi
 
               echo "=== WooCommerce Setup Job Complete ==="
               echo "Store URL: ${STORE_URL}"
               echo "Admin URL: ${STORE_URL}/wp-admin"
+      {{- if .Values.wordpress.persistence.enabled }}
+      volumes:
+        - name: wordpress-data
+          persistentVolumeClaim:
+            claimName: wordpress-data
+      {{- end }}

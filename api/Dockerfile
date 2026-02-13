@@ -51,9 +51,10 @@ RUN npm ci --workspace=api --omit=dev && npm cache clean --force
 # Copy compiled output from builder
 COPY --from=builder /build/api/dist ./api/dist
 
-# Include the WooCommerce Helm chart for store provisioning.
-# The provisioning service shells out to `helm install` using this path.
+# Include the Helm charts for store provisioning.
+# The provisioning service shells out to `helm install` using these paths.
 COPY helm/store-woocommerce /charts/store-woocommerce
+COPY helm/store-medusa /charts/store-medusa
 
 # Create data directory for SQLite with proper ownership
 RUN mkdir -p /app/data && chown -R node:node /app/data

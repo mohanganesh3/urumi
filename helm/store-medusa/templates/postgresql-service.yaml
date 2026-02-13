@@ -1,0 +1,43 @@
+---
+# Headless service for StatefulSet
+apiVersion: v1
+kind: Service
+metadata:
+  name: postgresql-headless
+  namespace: {{ include "store.namespace" . }}
+  labels:
+    {{- include "store.labels" . | nindent 4 }}
+    app: postgresql
+    app.kubernetes.io/component: database
+spec:
+  type: ClusterIP
+  clusterIP: None
+  ports:
+    - name: postgresql
+      port: 5432
+      targetPort: 5432
+      protocol: TCP
+  selector:
+    app: postgresql
+    store-id: {{ .Values.storeId | quote }}
+---
+# Regular ClusterIP service
+apiVersion: v1
+kind: Service
+metadata:
+  name: postgresql-service
+  namespace: {{ include "store.namespace" . }}
+  labels:
+    {{- include "store.labels" . | nindent 4 }}
+    app: postgresql
+    app.kubernetes.io/component: database
+spec:
+  type: ClusterIP
+  ports:
+    - name: postgresql
+      port: 5432
+      targetPort: 5432
+      protocol: TCP
+  selector:
+    app: postgresql
+    store-id: {{ .Values.storeId | quote }}

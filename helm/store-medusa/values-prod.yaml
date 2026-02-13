@@ -1,0 +1,57 @@
+# Production overrides for MedusaJS store
+# These values augment values.yaml for production k3s deployments
+
+# PostgreSQL configuration
+postgresql:
+  persistence:
+    storageClassName: "local-path"  # k3s default storage class
+    size: 10Gi  # Larger for production
+
+# Redis configuration
+redis:
+  resources:
+    requests:
+      cpu: "100m"
+      memory: "128Mi"
+    limits:
+      cpu: "500m"
+      memory: "512Mi"
+
+# Medusa backend configuration
+medusa:
+  replicas: 2  # HA in production
+  resources:
+    requests:
+      cpu: "250m"
+      memory: "512Mi"
+    limits:
+      cpu: "1000m"
+      memory: "1Gi"
+
+# Ingress configuration for production
+ingress:
+  enabled: true
+  className: "nginx"
+  annotations:
+    nginx.ingress.kubernetes.io/proxy-body-size: "50m"
+    cert-manager.io/cluster-issuer: "letsencrypt-prod"
+  tls:
+    enabled: true  # TLS for production
+
+# Resource quotas (production limits)
+resourceQuota:
+  enabled: true
+  limits:
+    cpu: "4"
+    memory: "4Gi"
+
+# Limit ranges (production defaults)
+limitRange:
+  enabled: true
+  container:
+    default:
+      cpu: "500m"
+      memory: "512Mi"
+    defaultRequest:
+      cpu: "100m"
+      memory: "256Mi"

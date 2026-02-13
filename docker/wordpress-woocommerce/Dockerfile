@@ -7,7 +7,7 @@
 FROM alpine:3 AS downloader
 RUN wget -O /tmp/woocommerce.zip "https://downloads.wordpress.org/plugin/woocommerce.9.5.1.zip"
 
-FROM wordpress:6.4-php8.2-apache
+FROM wordpress:6.6-php8.2-apache
 
 COPY --from=downloader /tmp/woocommerce.zip /tmp/woocommerce.zip
 RUN apt-get update && \

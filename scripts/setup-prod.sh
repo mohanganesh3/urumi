@@ -24,6 +24,7 @@ set -euo pipefail
 DOMAIN="${DOMAIN:-stores.yourdomain.com}"
 EMAIL="${EMAIL:-admin@yourdomain.com}"
 REGISTRY="${REGISTRY:-docker.io/yourusername}"
+IMAGE_TAG="${IMAGE_TAG:-latest}"
 
 RED='\033[0;31m'
 GREEN='\033[0;32m'
@@ -44,6 +45,7 @@ echo ""
 echo "  Domain:   ${DOMAIN}"
 echo "  Email:    ${EMAIL}"
 echo "  Registry: ${REGISTRY}"
+echo "  ImageTag: ${IMAGE_TAG}"
 echo ""
 
 # ─────────────────────────────────────────────────────────────
@@ -171,6 +173,10 @@ deploy_platform() {
         --values ./helm/store-platform/values.yaml \
         --values ./helm/store-platform/values-prod.yaml \
         --set global.domain="${DOMAIN}" \
+        --set api.image.repository="${REGISTRY}/store-platform-api" \
+        --set api.image.tag="${IMAGE_TAG}" \
+        --set dashboard.image.repository="${REGISTRY}/store-platform-dashboard" \
+        --set dashboard.image.tag="${IMAGE_TAG}" \
         --timeout 5m \
         --wait
 
@@ -208,7 +214,7 @@ main() {
     install_helm
     install_ingress
     install_cert_manager
-    # deploy_platform  # Uncomment when images are pushed to registry
+    deploy_platform
     verify
 }
 

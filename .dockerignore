@@ -39,6 +39,4 @@ scripts/
 # Docker build files themselves
 docker-compose.override.yml
 
-# Helm charts NOT excluded — the API image needs helm/store-woocommerce
-# Medusa stub chart not needed
-helm/store-medusa/
+# Helm charts are included — the API image needs both store charts

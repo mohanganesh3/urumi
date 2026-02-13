@@ -16,7 +16,7 @@ USER root
 RUN apk add --no-cache curl unzip
 
 # Download WordPress core directly — produces real files, not 0-byte stubs
-RUN wp core download --version=6.4 --path=/opt/wordpress --allow-root
+RUN wp core download --version=6.6 --path=/opt/wordpress --allow-root
 
 # Download WooCommerce plugin (same version as the store-wordpress image)
 # Can't use `wp plugin install` during build (needs wp-config.php + MySQL),
@@ -24,6 +24,17 @@ RUN wp core download --version=6.4 --path=/opt/wordpress --allow-root
 RUN curl -fsSL -o /tmp/woocommerce.zip "https://downloads.wordpress.org/plugin/woocommerce.9.5.1.zip" \
     && unzip -q /tmp/woocommerce.zip -d /opt/wordpress/wp-content/plugins/ \
     && rm /tmp/woocommerce.zip
+
+# Bundle deterministic sample product images locally so the setup job can
+# import them without internet access at runtime.
+RUN mkdir -p /opt/setup-assets \
+    && cp /opt/wordpress/wp-content/plugins/woocommerce/assets/images/previews/tshirt.jpg \
+      /opt/setup-assets/classic-tshirt.jpg \
+    && cp /opt/wordpress/wp-content/plugins/woocommerce/assets/images/pattern-placeholders/road-sport-vintage-wheel-retro-old.jpg \
+      /opt/setup-assets/running-shoes.jpg \
+    && cp /opt/wordpress/wp-content/plugins/woocommerce/assets/images/pattern-placeholders/man-person-music-black-and-white-white-photography.jpg \
+      /opt/setup-assets/wireless-headphones.jpg \
+    && chown -R www-data:www-data /opt/setup-assets
 
 USER www-data
 WORKDIR /opt/wordpress

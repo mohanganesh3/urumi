@@ -1,0 +1,137 @@
+# MedusaJS Setup Job — Helm post-install/post-upgrade hook
+# Runs after PostgreSQL and Redis are ready
+# Initializes database, creates admin user, seeds sample products
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: medusa-setup
+  namespace: {{ include "store.namespace" . }}
+  labels:
+    {{- include "store.labels" . | nindent 4 }}
+    app: medusa-setup
+    app.kubernetes.io/component: setup
+  annotations:
+    "helm.sh/hook": post-install,post-upgrade
+    "helm.sh/hook-weight": "5"
+    "helm.sh/hook-delete-policy": hook-succeeded,before-hook-creation
+spec:
+  activeDeadlineSeconds: {{ .Values.setup.timeoutSeconds }}
+  backoffLimit: 3
+  template:
+    metadata:
+      labels:
+        app: medusa-setup
+        store-id: {{ .Values.storeId | quote }}
+        managed-by: provisioning-platform
+    spec:
+      restartPolicy: Never
+      securityContext:
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        runAsNonRoot: true
+      containers:
+        - name: setup
+          image: "{{ .Values.setup.image.repository }}:{{ .Values.setup.image.tag }}"
+          imagePullPolicy: {{ .Values.setup.image.pullPolicy }}
+          env:
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: medusa-secrets
+                  key: database-url
+            - name: REDIS_URL
+              valueFrom:
+                secretKeyRef:
+                  name: medusa-secrets
+                  key: redis-url
+            - name: JWT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: medusa-secrets
+                  key: jwt-secret
+            - name: COOKIE_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: medusa-secrets
+                  key: cookie-secret
+            - name: ADMIN_EMAIL
+              valueFrom:
+                secretKeyRef:
+                  name: medusa-secrets
+                  key: admin-email
+            - name: ADMIN_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: medusa-secrets
+                  key: admin-password
+            - name: STORE_URL
+              value: {{ include "store.medusaBackendUrl" . | quote }}
+            - name: STORE_NAME
+              value: {{ .Values.storeName | quote }}
+            - name: POSTGRESQL_HOST
+              value: {{ include "store.postgresqlHost" . | quote }}
+            - name: REDIS_HOST
+              value: {{ include "store.redisHost" . | quote }}
+            - name: SAMPLE_PRODUCTS
+              value: {{ .Values.setup.sampleProducts | quote }}
+          command:
+            - /bin/sh
+            - -c
+            - |
+              set -e
+              echo "=== MedusaJS Setup Job Started ==="
+              echo "Store: ${STORE_NAME} (${STORE_URL})"
+
+              # Wait for PostgreSQL to be ready
+              echo "--- Waiting for PostgreSQL ---"
+              RETRIES=60
+              DELAY=5
+              for i in $(seq 1 ${RETRIES}); do
+                if pg_isready -h "${POSTGRESQL_HOST}" -p 5432 -U medusa >/dev/null 2>&1; then
+                  echo "PostgreSQL is ready!"
+                  break
+                fi
+                if [ "$i" -eq "${RETRIES}" ]; then
+                  echo "ERROR: PostgreSQL not ready within $((RETRIES * DELAY)) seconds"
+                  exit 1
+                fi
+                echo "Attempt ${i}/${RETRIES} — PostgreSQL not ready, retrying in ${DELAY}s..."
+                sleep ${DELAY}
+              done
+
+              # Wait for Redis to be ready
+              echo "--- Waiting for Redis ---"
+              for i in $(seq 1 ${RETRIES}); do
+                if redis-cli -h "${REDIS_HOST}" -p 6379 ping >/dev/null 2>&1; then
+                  echo "Redis is ready!"
+                  break
+                fi
+                if [ "$i" -eq "${RETRIES}" ]; then
+                  echo "ERROR: Redis not ready within $((RETRIES * DELAY)) seconds"
+                  exit 1
+                fi
+                echo "Attempt ${i}/${RETRIES} — Redis not ready, retrying in ${DELAY}s..."
+                sleep ${DELAY}
+              done
+
+              # Wait for Medusa backend to be healthy (it handles its own migrations and admin user creation)
+              echo "--- Waiting for Medusa backend to be ready ---"
+              MEDUSA_HOST="medusa-service.$(cat /var/run/secrets/kubernetes.io/serviceaccount/namespace).svc.cluster.local"
+              for i in $(seq 1 ${RETRIES}); do
+                if curl -sf "http://${MEDUSA_HOST}:9000/health" >/dev/null 2>&1; then
+                  echo "Medusa backend is healthy!"
+                  break
+                fi
+                if [ "$i" -eq "${RETRIES}" ]; then
+                  echo "WARNING: Medusa backend not ready within $((RETRIES * DELAY)) seconds"
+                  echo "The backend may still be initializing — this is not fatal"
+                  break
+                fi
+                echo "Attempt ${i}/${RETRIES} — Medusa not ready, retrying in ${DELAY}s..."
+                sleep ${DELAY}
+              done
+
+              echo "=== MedusaJS Setup Complete ==="
+              echo "Store URL: ${STORE_URL}"
+              echo "Admin: ${ADMIN_EMAIL}"

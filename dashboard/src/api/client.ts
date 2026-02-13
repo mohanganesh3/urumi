@@ -48,9 +48,9 @@ async function fetchApi<T>(
   });
 
   if (!response.ok) {
-    let errorBody: { message?: string; code?: string } = {};
+    let errorBody: { error?: string; message?: string; code?: string } = {};
     try {
-      errorBody = (await response.json()) as { message?: string; code?: string };
+      errorBody = (await response.json()) as { error?: string; message?: string; code?: string };
     } catch {
       // Response body may not be JSON
     }
@@ -58,7 +58,7 @@ async function fetchApi<T>(
     const apiError: ApiError = {
       status: response.status,
       message:
-        errorBody.message ?? `Request failed with status ${response.status}`,
+        errorBody.error ?? errorBody.message ?? `Request failed with status ${response.status}`,
       code: errorBody.code,
     };
 
@@ -166,7 +166,13 @@ export async function getStoreEvents(id: string): Promise<StoreEvent[]> {
  * @returns Array of AuditLogEntry objects
  */
 export async function getAuditLog(
-  filters?: { action?: string; storeId?: string; limit?: number; offset?: number },
+  filters?: {
+    action?: string;
+    storeId?: string;
+    limit?: number;
+    page?: number;
+    offset?: number;
+  },
 ): Promise<AuditLogEntry[]> {
   const params = new URLSearchParams();
   if (filters?.action) {
@@ -178,8 +184,17 @@ export async function getAuditLog(
   if (filters?.limit !== undefined) {
     params.set('limit', String(filters.limit));
   }
+  if (filters?.page !== undefined) {
+    params.set('page', String(filters.page));
+  }
   if (filters?.offset !== undefined) {
+    // Backward compatibility: server supports offset directly.
     params.set('offset', String(filters.offset));
+    // Also send page if caller did not provide one.
+    if (filters?.page === undefined) {
+      const limit = filters?.limit ?? 50;
+      params.set('page', String(Math.floor(filters.offset / limit) + 1));
+    }
   }
 
   const query = params.toString();

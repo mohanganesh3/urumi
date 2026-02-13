@@ -1,0 +1,19 @@
+{{- if .Values.limitRange.enabled }}
+apiVersion: v1
+kind: LimitRange
+metadata:
+  name: store-limits
+  namespace: {{ include "store.namespace" . }}
+  labels:
+    {{- include "store.labels" . | nindent 4 }}
+    app.kubernetes.io/component: limits
+spec:
+  limits:
+    - type: Container
+      default:
+        cpu: {{ .Values.limitRange.defaultLimits.cpu | quote }}
+        memory: {{ .Values.limitRange.defaultLimits.memory | quote }}
+      defaultRequest:
+        cpu: {{ .Values.limitRange.defaultRequests.cpu | quote }}
+        memory: {{ .Values.limitRange.defaultRequests.memory | quote }}
+{{- end }}

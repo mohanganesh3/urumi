@@ -1,0 +1,35 @@
+{{- if .Values.ingress.enabled -}}
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: store-ingress
+  namespace: {{ include "store.namespace" . }}
+  labels:
+    {{- include "store.labels" . | nindent 4 }}
+    app.kubernetes.io/component: ingress
+  annotations:
+    {{- toYaml .Values.ingress.annotations | nindent 4 }}
+    {{- if .Values.ingress.tls.enabled }}
+    cert-manager.io/cluster-issuer: "letsencrypt-prod"
+    {{- end }}
+spec:
+  ingressClassName: {{ .Values.ingress.className }}
+  {{- if .Values.ingress.tls.enabled }}
+  tls:
+    - hosts:
+        - {{ include "store.url" . }}
+      secretName: {{ .Values.ingress.tls.secretName | default (printf "store-%s-tls" .Values.storeId) }}
+  {{- end }}
+  rules:
+    - host: {{ include "store.url" . }}
+      http:
+        paths:
+          # Medusa backend API
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: medusa-service
+                port:
+                  number: 9000
+{{- end }}

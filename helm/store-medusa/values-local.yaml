@@ -1,0 +1,60 @@
+# Local development overrides for MedusaJS store
+# These values augment values.yaml for Kind cluster deployments
+
+# PostgreSQL configuration
+postgresql:
+  persistence:
+    storageClassName: "standard"  # Kind cluster's default storage class
+    size: 2Gi  # Smaller size for local dev
+
+# Redis configuration
+redis:
+  resources:
+    requests:
+      cpu: "50m"
+      memory: "64Mi"
+    limits:
+      cpu: "100m"
+      memory: "128Mi"
+
+# Medusa backend configuration
+medusa:
+  image:
+    repository: store-medusa-backend
+    tag: "latest"
+    pullPolicy: Never
+  replicas: 1
+  resources:
+    requests:
+      cpu: "100m"
+      memory: "256Mi"
+    limits:
+      cpu: "500m"
+      memory: "512Mi"
+
+# Ingress configuration for local
+ingress:
+  enabled: true
+  className: "nginx"
+  annotations:
+    nginx.ingress.kubernetes.io/proxy-body-size: "10m"
+  tls:
+    enabled: false  # No TLS locally
+
+# Resource quotas (relaxed for local)
+resourceQuota:
+  enabled: true
+  limits:
+    cpu: "2"
+    memory: "2Gi"
+
+# Limit ranges (smaller for local)
+limitRange:
+  enabled: true
+  container:
+    default:
+      cpu: "200m"
+      memory: "256Mi"
+    defaultRequest:
+      cpu: "50m"
+      memory: "128Mi"

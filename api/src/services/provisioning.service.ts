@@ -25,6 +25,8 @@ import { logger } from '../middleware/logger.js';
 
 /** Interval in ms between pod readiness checks during provisioning */
 const POD_POLL_INTERVAL_MS = 5_000;
+/** Timeout for a single HTTP probe against the store URL */
+const STORE_HTTP_PROBE_TIMEOUT_MS = 5_000;
 
 /**
  * Orchestrates store provisioning, deletion, and retry operations.
@@ -115,7 +117,12 @@ export class ProvisioningService {
 
       // Step 3: Build Helm values and resolve values files
       const helmValues = this.buildHelmValues(store);
-      const valuesFiles = this.getValuesFiles();
+      const valuesFiles = this.getValuesFiles(store.type);
+      const chartPath = this.getChartPath(store.type);
+
+      // Step 3.5: Clean up namespace if it exists but has no Helm release
+      // This handles cases where previous installs failed with --atomic
+      await this.cleanupOrphanedNamespace(namespace, helmRelease);
 
       // Step 4: Execute helm install
       this.eventRepo.create({
@@ -127,7 +134,7 @@ export class ProvisioningService {
 
       const installResult = await this.helmExecutor.install(
         helmRelease,
-        this.config.HELM_CHART_PATH,
+        chartPath,
         namespace,
         helmValues,
         valuesFiles,
@@ -149,9 +156,14 @@ export class ProvisioningService {
       // Step 5: Wait for pods to become ready
       await this.waitForPodsReady(store.id, namespace);
 
-      // Step 6: Mark as READY with URLs
-      const storeUrl = `http://store-${store.id}.${this.config.CLUSTER_DOMAIN}`;
-      const adminUrl = `${storeUrl}/wp-admin`;
+      // Step 6: Verify WooCommerce API is reachable before marking READY
+      const storeUrl = this.getStoreBaseUrl(store);
+      await this.waitForStoreApiReady(store.id, store.type, storeUrl);
+
+      // Step 7: Mark as READY with URLs
+      const adminUrl = store.type === 'medusa'
+        ? `${storeUrl}/app`
+        : `${storeUrl}/wp-admin`;
 
       this.storeRepo.updateStatus(store.id, 'ready', {
         storeUrl,
@@ -359,7 +371,11 @@ export class ProvisioningService {
 
       // Build Helm values and resolve values files
       const helmValues = this.buildHelmValues(store);
-      const valuesFiles = this.getValuesFiles();
+      const valuesFiles = this.getValuesFiles(store.type);
+      const chartPath = this.getChartPath(store.type);
+
+      // Clean up namespace if it exists but has no Helm release
+      await this.cleanupOrphanedNamespace(namespace, helmRelease);
 
       // Check if release exists to decide between install and upgrade
       const helmStatus = await this.helmExecutor.status(
@@ -372,7 +388,7 @@ export class ProvisioningService {
         // No existing release — do a fresh install
         result = await this.helmExecutor.install(
           helmRelease,
-          this.config.HELM_CHART_PATH,
+          chartPath,
           namespace,
           helmValues,
           valuesFiles,
@@ -381,7 +397,7 @@ export class ProvisioningService {
         // Release exists (possibly failed) — upgrade it
         result = await this.helmExecutor.upgrade(
           helmRelease,
-          this.config.HELM_CHART_PATH,
+          chartPath,
           namespace,
           helmValues,
           valuesFiles,
@@ -397,9 +413,14 @@ export class ProvisioningService {
       // Wait for pods
       await this.waitForPodsReady(store.id, namespace);
 
+      // Verify store API before marking READY
+      const storeUrl = this.getStoreBaseUrl(store);
+      await this.waitForStoreApiReady(store.id, store.type, storeUrl);
+
       // Mark as READY
-      const storeUrl = `http://store-${store.id}.${this.config.CLUSTER_DOMAIN}`;
-      const adminUrl = `${storeUrl}/wp-admin`;
+      const adminUrl = store.type === 'medusa'
+        ? `${storeUrl}/app`
+        : `${storeUrl}/wp-admin`;
 
       this.storeRepo.updateStatus(store.id, 'ready', {
         storeUrl,
@@ -443,6 +464,102 @@ export class ProvisioningService {
   }
 
   /**
+   * Cleans up orphaned namespaces left behind by failed Helm installations.
+   * When Helm install fails with --atomic, it may leave an empty namespace.
+   * This method checks if the namespace exists without a Helm release and deletes it.
+   *
+   * @param namespace - The namespace to check
+   * @param helmRelease - The expected Helm release name
+   */
+  private async cleanupOrphanedNamespace(
+    namespace: string,
+    helmRelease: string,
+  ): Promise<void> {
+    try {
+      // Check if namespace exists
+      const namespaceExists = await this.kubeClient.namespaceExists(namespace);
+      if (!namespaceExists) {
+        return; // Nothing to clean up
+      }
+
+      // Check if Helm release exists in the namespace
+      const helmStatus = await this.helmExecutor.status(helmRelease, namespace);
+
+      if (helmStatus === 'deployed') {
+        // Already deployed — nothing to clean up, retry will use upgrade
+        return;
+      }
+
+      if (helmStatus === 'pending-install' || helmStatus === 'failed') {
+        // Stuck or failed release — must uninstall before a fresh install
+        logger.info(
+          { namespace, helmRelease, helmStatus },
+          'Uninstalling stuck/failed Helm release before retry',
+        );
+
+        await this.helmExecutor.uninstall(helmRelease, namespace);
+        // Wait for uninstall to propagate
+        await new Promise((resolve) => setTimeout(resolve, 3000));
+      }
+
+      if (helmStatus !== 'unknown') {
+        // After uninstall, re-check — delete namespace if release is gone
+        const recheckStatus = await this.helmExecutor.status(helmRelease, namespace);
+        if (recheckStatus !== 'unknown') {
+          logger.warn(
+            { namespace, helmRelease, status: recheckStatus },
+            'Helm release still exists after uninstall, deleting namespace',
+          );
+        }
+      }
+
+      // Namespace exists but no (or cleaned up) Helm release — delete namespace
+      logger.info(
+        { namespace, helmRelease },
+        'Deleting orphaned namespace left by previous failed install',
+      );
+
+      await this.kubeClient.deleteNamespace(namespace);
+
+      // Wait for namespace deletion to propagate
+      const maxWaitMs = 30_000;
+      const pollMs = 2_000;
+      const startTime = Date.now();
+      while (Date.now() - startTime < maxWaitMs) {
+        const stillExists = await this.kubeClient.namespaceExists(namespace);
+        if (!stillExists) {
+          logger.info({ namespace }, 'Orphaned namespace deleted successfully');
+          return;
+        }
+        await new Promise((resolve) => setTimeout(resolve, pollMs));
+      }
+
+      logger.warn(
+        { namespace },
+        'Namespace deletion timed out after 30s, proceeding anyway',
+      );
+    } catch (error: unknown) {
+      // Log but don't fail - we'll let Helm handle it
+      logger.warn(
+        { namespace, error: error instanceof Error ? error.message : String(error) },
+        'Failed to cleanup orphaned namespace, proceeding anyway',
+      );
+    }
+  }
+
+  /**
+   * Selects the appropriate Helm chart path based on store type.
+   *
+   * @param storeType - The type of store ('woocommerce' or 'medusa')
+   * @returns Absolute path to the Helm chart directory
+   */
+  private getChartPath(storeType: Store['type']): string {
+    return storeType === 'medusa'
+      ? this.config.HELM_CHART_MEDUSA_PATH
+      : this.config.HELM_CHART_PATH;
+  }
+
+  /**
    * Builds the Helm --set values for a store provisioning operation.
    * Environment-specific values (storageClass, resources, etc.) are loaded
    * from values files via getValuesFiles() rather than --set overrides.
@@ -463,10 +580,11 @@ export class ProvisioningService {
    * Returns the list of Helm values files for the current environment.
    * Base values.yaml is always included, plus the environment-specific file.
    *
+   * @param storeType - The type of store to get values files for
    * @returns Array of paths to values files
    */
-  private getValuesFiles(): string[] {
-    const basePath = this.config.HELM_CHART_PATH;
+  private getValuesFiles(storeType: Store['type']): string[] {
+    const basePath = this.getChartPath(storeType);
     const files = [`${basePath}/values.yaml`];
 
     if (this.config.NODE_ENV === 'production') {
@@ -476,6 +594,131 @@ export class ProvisioningService {
     }
 
     return files;
+  }
+
+  /**
+   * Builds the public base URL for a store.
+   * Local runs over HTTP, production runs over HTTPS.
+   *
+   * @param store - Store entity
+   * @returns Store base URL
+   */
+  private getStoreBaseUrl(store: Store): string {
+    const protocol = this.config.NODE_ENV === 'production' ? 'https' : 'http';
+    return `${protocol}://store-${store.id}.${this.config.CLUSTER_DOMAIN}`;
+  }
+
+  /**
+   * Waits for the store API to be functionally ready.
+   * For WooCommerce stores, the WooCommerce REST namespace must exist.
+   *
+   * @param storeId - Store UUID (for logging/events)
+   * @param storeType - Store engine type
+   * @param storeUrl - Public store URL
+   */
+  private async waitForStoreApiReady(
+    storeId: string,
+    storeType: Store['type'],
+    storeUrl: string,
+  ): Promise<void> {
+    // Skip API probe for store types we don't yet have endpoints for
+    if (storeType !== 'woocommerce' && storeType !== 'medusa') {
+      return;
+    }
+
+    if (this.isLoopbackDomain()) {
+      this.eventRepo.create({
+        storeId,
+        eventType: 'info',
+        message:
+          'Skipping WooCommerce API HTTP probe for loopback local domain; relying on Helm/job readiness',
+        source: 'platform',
+      });
+      return;
+    }
+
+    const endpoint = storeType === 'medusa'
+      ? `${storeUrl}/health`
+      : `${storeUrl}/wp-json/wc/v3`;
+    const timeoutMs = this.config.PROVISIONING_TIMEOUT_MS;
+    const startedAt = Date.now();
+
+    this.eventRepo.create({
+      storeId,
+      eventType: 'info',
+      message: storeType === 'medusa'
+        ? 'Verifying Medusa API readiness'
+        : 'Verifying WooCommerce API readiness',
+      source: 'platform',
+    });
+
+    while (Date.now() - startedAt < timeoutMs) {
+      const controller = new AbortController();
+      const timer = setTimeout(
+        () => controller.abort(),
+        STORE_HTTP_PROBE_TIMEOUT_MS,
+      );
+
+      try {
+        const response = await fetch(endpoint, {
+          method: 'GET',
+          redirect: 'follow',
+          signal: controller.signal,
+        });
+        const body = await response.text();
+
+        // WooCommerce API can return 200 (public), 401/403 (auth required).
+        if (
+          response.status === 200 ||
+          response.status === 401 ||
+          response.status === 403
+        ) {
+          this.eventRepo.create({
+            storeId,
+            eventType: 'info',
+            message: storeType === 'medusa'
+              ? 'Medusa API is reachable'
+              : 'WooCommerce API is reachable',
+            source: 'platform',
+          });
+          return;
+        }
+
+        logger.debug(
+          {
+            storeId,
+            endpoint,
+            status: response.status,
+            bodySnippet: body.slice(0, 180),
+          },
+          'Store API not ready yet',
+        );
+      } catch (error: unknown) {
+        logger.debug(
+          { storeId, endpoint, error },
+          'Store API readiness probe failed',
+        );
+      } finally {
+        clearTimeout(timer);
+      }
+
+      await this.sleep(POD_POLL_INTERVAL_MS);
+    }
+
+    throw new Error(
+      `Store API did not become ready within ${timeoutMs / 1000}s: ${endpoint}`,
+    );
+  }
+
+  /**
+   * Returns true when the configured cluster domain is loopback-only and
+   * not reachable from inside the API pod via ingress hostname.
+   */
+  private isLoopbackDomain(): boolean {
+    return (
+      this.config.CLUSTER_DOMAIN.includes('127.0.0.1.nip.io') ||
+      this.config.CLUSTER_DOMAIN.includes('localhost')
+    );
   }
 
   /**

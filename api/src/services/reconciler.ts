@@ -220,10 +220,19 @@ export class Reconciler {
             pods.length > 0 && pods.every((p) => p.ready);
 
           if (allReady) {
-            // Everything is ready — update DB to READY
-            const storeUrl = `http://store-${store.id}.${this.config.CLUSTER_DOMAIN}`;
+            const storeUrl = this.getStoreBaseUrl(store.id);
             const adminUrl = `${storeUrl}/wp-admin`;
+            const apiReady = await this.isStoreApiReady(store.type, storeUrl);
 
+            if (!apiReady) {
+              this.logger.info(
+                { storeId: store.id, storeUrl },
+                'Pods are ready but store API is not ready yet; keeping provisioning state',
+              );
+              break;
+            }
+
+            // Everything is ready — update DB to READY
             this.storeRepo.updateStatus(store.id, 'ready', {
               storeUrl,
               adminUrl,
@@ -297,7 +306,7 @@ export class Reconciler {
       case 'deleting': {
         // Check if namespace still exists
         const namespaceExists =
-          await this.kubeClient.getNamespace(namespace);
+          await this.kubeClient.namespaceExists(namespace);
 
         if (!namespaceExists) {
           // Namespace is gone — mark as DELETED
@@ -339,5 +348,69 @@ export class Reconciler {
         // No action needed for ready, failed, deleted states in reconciliation
         break;
     }
+  }
+
+  /**
+   * Builds the public base URL for a store.
+   *
+   * @param storeId - Store UUID
+   * @returns Store base URL
+   */
+  private getStoreBaseUrl(storeId: string): string {
+    const protocol = this.config.NODE_ENV === 'production' ? 'https' : 'http';
+    return `${protocol}://store-${storeId}.${this.config.CLUSTER_DOMAIN}`;
+  }
+
+  /**
+   * Checks whether a store API is ready enough to be marked READY.
+   * WooCommerce stores must expose /wp-json/wc/v3 (200/401/403).
+   *
+   * @param storeType - Store engine type
+   * @param storeUrl - Public store URL
+   * @returns True when store API is ready
+   */
+  private async isStoreApiReady(
+    storeType: import('../types/store.js').Store['type'],
+    storeUrl: string,
+  ): Promise<boolean> {
+    if (storeType !== 'woocommerce') {
+      return true;
+    }
+
+    if (this.isLoopbackDomain()) {
+      return true;
+    }
+
+    const endpoint = `${storeUrl}/wp-json/wc/v3`;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 5_000);
+
+    try {
+      const response = await fetch(endpoint, {
+        method: 'GET',
+        redirect: 'follow',
+        signal: controller.signal,
+      });
+      return (
+        response.status === 200 ||
+        response.status === 401 ||
+        response.status === 403
+      );
+    } catch {
+      return false;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  /**
+   * Returns true when ingress hostnames resolve to loopback in local mode,
+   * which are not reachable from inside pods.
+   */
+  private isLoopbackDomain(): boolean {
+    return (
+      this.config.CLUSTER_DOMAIN.includes('127.0.0.1.nip.io') ||
+      this.config.CLUSTER_DOMAIN.includes('localhost')
+    );
   }
 }

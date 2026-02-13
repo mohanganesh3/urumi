@@ -213,10 +213,11 @@ function CreateStoreDialog({
               className="w-full rounded-lg border border-gray-300 px-3.5 py-2.5 text-sm text-gray-900 shadow-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/20 disabled:bg-gray-50"
             >
               <option value="woocommerce">WooCommerce</option>
-              <option value="medusa" disabled>
-                MedusaJS (Coming Soon)
-              </option>
+              <option value="medusa">MedusaJS</option>
             </select>
+            <p className="mt-1.5 text-xs text-gray-500">
+              WooCommerce: WordPress-based • MedusaJS: Headless commerce
+            </p>
           </div>
 
           {/* Action Buttons */}

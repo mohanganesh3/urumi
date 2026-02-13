@@ -131,7 +131,7 @@ export class KubernetesClient {
    * @param name - Namespace name to check
    * @returns True if the namespace exists, false otherwise
    */
-  async getNamespace(name: string): Promise<boolean> {
+  async namespaceExists(name: string): Promise<boolean> {
     try {
       await this.coreApi.readNamespace(name);
       return true;

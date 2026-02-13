@@ -146,6 +146,12 @@ build_images() {
     docker build -t store-woo-setup:latest \
         "$PROJECT_ROOT/docker/woo-setup"
     log_ok "  store-woo-setup built"
+
+    # MedusaJS setup job image
+    log_info "  Building store-medusa-setup..."
+    docker build -t store-medusa-setup:latest \
+        "$PROJECT_ROOT/docker/medusa-setup"
+    log_ok "  store-medusa-setup built"
 }
 
 # ─────────────────────────────────────────────────────────────
@@ -159,6 +165,7 @@ load_images() {
         "store-platform-dashboard:latest"
         "store-wordpress:latest"
         "store-woo-setup:latest"
+        "store-medusa-setup:latest"
     )
 
     for img in "${images[@]}"; do
