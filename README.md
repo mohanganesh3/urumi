@@ -4,8 +4,7 @@
 
 [![Tests](https://img.shields.io/badge/tests-passing-brightgreen)]() [![Coverage](https://img.shields.io/badge/coverage-100%25-brightgreen)]() [![Production Ready](https://img.shields.io/badge/production-ready-blue)]()
 
-**🎉  ALL TESTS PASSING - Production Ready!**  
-See [TESTING-COMPLETE.md](docs/TESTING-COMPLETE.md) for comprehensive test results and production deployment guide.
+**🎉  ALL TESTS PASSING - Production Ready!**
 
 Urumi lets users spin up fully configured e-commerce stores with a single click. Each store runs in its own Kubernetes namespace with isolated databases, persistent storage, and ingress routing — provisioned via Helm in under 2 minutes.
 
@@ -97,8 +96,6 @@ Dashboard POST /api/stores  ──►  API validates + inserts SQLite row (PENDI
 | HPA | Optional WordPress autoscaling |
 | Job (setup) | Post-install WooCommerce configuration |
 | ServiceAccount | Store-scoped identity |
-
-> Full architecture details: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
 
 ---
 
@@ -415,8 +412,6 @@ Stores will be accessible at `https://store-{store-id}.stores.yourdomain.com`.
 | Operator pattern | CRDs + controllers are powerful but overkill for this scope |
 | Docker Compose | No namespace isolation, no resource quotas, no ingress |
 | Medusa.js | Headless-first requires custom storefront; WooCommerce is turnkey |
-
-> Full decision rationale: [docs/TRADEOFFS.md](docs/TRADEOFFS.md)
 
 ---
 
@@ -760,11 +755,6 @@ Urumi/
 │   ├── setup-local.sh            # One-command local setup (Kind)
 │   ├── setup-prod.sh             # Production deployment guide (k3s)
 │   └── teardown-local.sh         # Clean up local environment
-├── docs/
-│   ├── ARCHITECTURE.md           # Detailed system architecture
-│   ├── TRADEOFFS.md              # Design decision rationale
-│   ├── HELM-STRUCTURE.md         # Helm chart design
-│   └── IMPLEMENTATION-PLAN.md    # Phased build plan
 ├── kind-config.yaml              # Kind cluster configuration
 ├── package.json                  # Root workspace package.json
 └── tsconfig.base.json            # Shared TypeScript config
